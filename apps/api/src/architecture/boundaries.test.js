@@ -51,6 +51,13 @@ describe('Modular Monolith boundary rules', () => {
     ).toBeNull();
     expect(
       inspectModuleImport(
+        'apps/api/src/modules/identity/infrastructure/runtime.js',
+        'apps/api/src/infrastructure/database/transactions.js',
+        '../../../infrastructure/database/transactions.js',
+      ),
+    ).toBeNull();
+    expect(
+      inspectModuleImport(
         'apps/api/src/modules/identity/infrastructure/bootstrapAdmin.js',
         'apps/api/src/modules/companies/infrastructure/companyModel.js',
         '../../companies/infrastructure/companyModel.js',

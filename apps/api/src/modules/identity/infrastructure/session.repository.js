@@ -52,6 +52,15 @@ export function createSessionRepository(model = Session) {
       return result.modifiedCount;
     },
 
+    async revokeAllForUser(userId, reason, now, session) {
+      const result = await model.updateMany(
+        { userId, revokedAt: null },
+        { $set: { revokedAt: now, revocationReason: reason } },
+        session ? { session } : undefined,
+      );
+      return result.modifiedCount;
+    },
+
     async revokeUsedTokenHash(tokenHash, now) {
       const result = await model.updateOne(
         { usedTokenHashes: tokenHash, revokedAt: null },

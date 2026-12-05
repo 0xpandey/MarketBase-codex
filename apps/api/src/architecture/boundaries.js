@@ -36,7 +36,8 @@ export function inspectModuleImport(fromPath, toPath, specifier = '') {
     const normalizedTarget = toPath?.replaceAll('\\', '/') ?? '';
     if (
       source.layer === 'infrastructure' &&
-      normalizedTarget.endsWith('apps/api/src/infrastructure/database/connection.js')
+      (normalizedTarget.endsWith('apps/api/src/infrastructure/database/connection.js') ||
+        normalizedTarget.endsWith('apps/api/src/infrastructure/database/transactions.js'))
     ) {
       return null;
     }

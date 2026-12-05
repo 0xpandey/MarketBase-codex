@@ -20,6 +20,17 @@ export function createCredentialService(csrfSecret) {
       const token = randomBytes(32).toString('base64url');
       return { token, hash: createHash('sha256').update(token).digest('hex') };
     },
+    createOneTimeToken() {
+      const token = randomBytes(32).toString('base64url');
+      return { token, hash: createHash('sha256').update(token).digest('hex') };
+    },
+    createInitialPlaceholderPassword() {
+      return randomBytes(48).toString('base64url');
+    },
+    hashOneTimeToken(token) {
+      if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/u.test(token)) return null;
+      return createHash('sha256').update(token).digest('hex');
+    },
     hashRefreshToken(token) {
       if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/u.test(token)) return null;
       return createHash('sha256').update(token).digest('hex');

@@ -1,9 +1,12 @@
 import { createAuthenticationService } from '../application/authentication.js';
+import { createEmployeeCredentialsService } from '../application/employeeCredentials.js';
 import { DEFAULT_LOGIN_RATE_LIMITS } from '../../../shared/loginRateLimits.js';
 import { createLoginRateLimiter } from '../application/loginRateLimiter.js';
+import { withDatabaseTransaction } from '../../../infrastructure/database/transactions.js';
 import { passwordService } from './password.service.js';
 import { userRepository } from './user.repository.js';
 import { sessionRepository } from './session.repository.js';
+import { oneTimeTokenRepository } from './oneTimeToken.repository.js';
 import { createAccessTokenService } from './accessToken.service.js';
 import { createCredentialService } from './credential.service.js';
 
@@ -26,6 +29,12 @@ export function createIdentityRuntime({ config, logger, clock = () => Date.now()
       if (event.sessionId) entry.sessionId = event.sessionId;
       if (event.requestId) entry.requestId = event.requestId;
       if (event.dimension) entry.rateLimitDimension = event.dimension;
+      if (event.actorId) entry.actorId = event.actorId;
+      if (event.userId) entry.userId = event.userId;
+      if (event.action) entry.action = event.action;
+      if (event.outcome) entry.outcome = event.outcome;
+      if (Number.isInteger(event.count)) entry.count = event.count;
+      entry.eventAt = new Date(clock()).toISOString();
       logger.info(entry, 'Identity security event');
     },
   });
@@ -35,6 +44,16 @@ export function createIdentityRuntime({ config, logger, clock = () => Date.now()
     passwords: passwordService,
     credentials,
     accessTokens,
+    securityEvents,
+    clock,
+  });
+  const employeeCredentials = createEmployeeCredentialsService({
+    users: userRepository,
+    tokens: oneTimeTokenRepository,
+    sessions: sessionRepository,
+    passwords: passwordService,
+    credentials,
+    withTransaction: withDatabaseTransaction,
     securityEvents,
     clock,
   });
@@ -50,6 +69,7 @@ export function createIdentityRuntime({ config, logger, clock = () => Date.now()
 
   return Object.freeze({
     auth,
+    employeeCredentials,
     rateLimiter,
     csrfTokens: Object.freeze({
       createCsrfToken: () => credentials.createCsrfToken(),
@@ -58,6 +78,13 @@ export function createIdentityRuntime({ config, logger, clock = () => Date.now()
     }),
     async recordRateLimit({ identifier, requestId, dimension }) {
       await securityEvents.record({ type: 'login.rate_limited', identifier, requestId, dimension });
+    },
+    async recordAdminActionDenied({ actorId, action }) {
+      await securityEvents.record({
+        type: 'identity.admin_action_denied',
+        actorId,
+        action,
+      });
     },
   });
 }
