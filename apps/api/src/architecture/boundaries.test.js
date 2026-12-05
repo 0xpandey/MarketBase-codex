@@ -68,6 +68,23 @@ describe('Modular Monolith boundary rules', () => {
     ).toBeNull();
   });
 
+  it('allows only the Identity runtime composition through its public entry point', () => {
+    expect(
+      inspectModuleImport(
+        'apps/api/src/modules/identity/index.js',
+        'apps/api/src/modules/identity/infrastructure/runtime.js',
+        './infrastructure/runtime.js',
+      ),
+    ).toBeNull();
+    expect(
+      inspectModuleImport(
+        'apps/api/src/modules/identity/index.js',
+        'apps/api/src/modules/identity/infrastructure/user.model.js',
+        './infrastructure/user.model.js',
+      ),
+    ).toMatch(/public must not depend on infrastructure/);
+  });
+
   it('resolves local imports and reports cycles', () => {
     const files = new Set(['src/a.js', 'src/b.js']);
     expect(resolveRelativeImport('src/a.js', './b.js', files)).toBe('src/b.js');

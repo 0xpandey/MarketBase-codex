@@ -55,6 +55,15 @@ export function inspectModuleImport(fromPath, toPath, specifier = '') {
   if (source?.name !== target.name && !targetPublicEntry) {
     return `Cross-module imports must use modules/${target.name}/index.js.`;
   }
+  if (
+    source?.layer === 'public' &&
+    source.name === 'identity' &&
+    target?.name === 'identity' &&
+    target.layer === 'infrastructure' &&
+    target.normalized.endsWith('/identity/infrastructure/runtime.js')
+  ) {
+    return null;
+  }
   if (!source || source.name !== target.name) return null;
 
   const allowedLayers = {

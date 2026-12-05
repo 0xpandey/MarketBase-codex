@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createApp } from './app.js';
 
 describe('API transport foundation', () => {
-  const appLogger = { error: vi.fn() };
+  const appLogger = { error: vi.fn(), info: vi.fn() };
   const databaseAdapter = {
     connect: vi.fn(),
     disconnect: vi.fn(),

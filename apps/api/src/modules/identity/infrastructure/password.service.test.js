@@ -16,7 +16,8 @@ describe('Identity password service', () => {
   it('enforces a centralized, bounded password policy', async () => {
     await expect(passwords.hash('short')).rejects.toThrow(/at least 12 characters/u);
     await expect(passwords.hash('x'.repeat(73))).rejects.toThrow(/72 UTF-8 bytes/u);
-    await expect(passwords.verify('x'.repeat(73), '$2b$10$invalid')).resolves.toBe(false);
+    const validHash = await passwords.hash('A secure passphrase 2026');
+    await expect(passwords.verify('x'.repeat(73), validHash)).resolves.toBe(false);
   });
 
   it('validates the configurable bcrypt work factor', () => {

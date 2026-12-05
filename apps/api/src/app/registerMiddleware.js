@@ -1,9 +1,11 @@
 import express from 'express';
 import { errorHandler, notFoundHandler } from '../transport/http/middleware/errors.js';
 import { requestId } from '../transport/http/middleware/requestId.js';
+import { createCorsMiddleware } from '../transport/http/middleware/cors.js';
 
-export function registerMiddleware(app) {
+export function registerMiddleware(app, { config }) {
   app.use(requestId);
+  app.use(createCorsMiddleware({ config }));
   app.use(express.json({ limit: '100kb' }));
 }
 

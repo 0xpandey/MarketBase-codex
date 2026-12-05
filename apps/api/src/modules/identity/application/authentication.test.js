@@ -1,0 +1,152 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createAuthenticationService } from './authentication.js';
+
+function harness({
+  user,
+  users = {},
+  passwords: passwordOverrides = {},
+  now = 1_700_000_000_000,
+} = {}) {
+  const session = {
+    id: '65f000000000000000000002',
+    userId: '65f000000000000000000001',
+    tokenFamilyId: 'family-id',
+  };
+  const sessions = {
+    create: vi.fn().mockResolvedValue(session),
+    rotate: vi.fn().mockResolvedValue(session),
+    revokeUsedTokenHash: vi.fn().mockResolvedValue(0),
+    revokeSession: vi.fn().mockResolvedValue(1),
+    revokeCurrentToken: vi.fn().mockResolvedValue(session),
+    isActive: vi.fn().mockResolvedValue(true),
+  };
+  const passwords = { verify: vi.fn().mockResolvedValue(true), ...passwordOverrides };
+  const credentials = {
+    createTokenFamilyId: vi.fn().mockReturnValue('family-id'),
+    createRefreshToken: vi
+      .fn()
+      .mockReturnValue({ token: 'opaque-refresh-token', hash: 'a'.repeat(64) }),
+    hashRefreshToken: vi.fn((token) => (token === 'opaque-refresh-token' ? 'a'.repeat(64) : null)),
+    createCsrfToken: vi.fn().mockReturnValue('signed-csrf-token'),
+  };
+  const accessTokens = {
+    issue: vi.fn().mockResolvedValue('signed-access-token'),
+    verify: vi.fn().mockResolvedValue({
+      userId: '65f000000000000000000001',
+      sessionId: session.id,
+      role: user?.role ?? 'Sales Representative',
+    }),
+  };
+  const securityEvents = { record: vi.fn().mockResolvedValue(undefined) };
+  const account = {
+    _id: '65f000000000000000000001',
+    email: 'rep@example.com',
+    role: 'Sales Representative',
+    status: 'active',
+    mfa: { status: 'notEnabled' },
+    passwordHash: 'stored-bcrypt-hash',
+    ...user,
+  };
+  if (user?.mfa) account.mfa = { status: 'notEnabled', ...user.mfa };
+  const auth = createAuthenticationService({
+    users: {
+      findByEmailForAuthentication: vi.fn().mockResolvedValue(account),
+      findById: vi.fn().mockResolvedValue(account),
+      ...users,
+    },
+    sessions,
+    passwords,
+    credentials,
+    accessTokens,
+    securityEvents,
+    clock: () => now,
+  });
+  return { auth, account, sessions, passwords, credentials, accessTokens, securityEvents };
+}
+
+describe('Identity authentication application service', () => {
+  it('authenticates active non-Admin accounts and persists only the refresh hash', async () => {
+    const { auth, sessions, passwords, accessTokens } = harness();
+    const result = await auth.login({
+      email: ' REP@Example.com ',
+      password: 'A secure passphrase 2026',
+    });
+    expect(passwords.verify).toHaveBeenCalledWith('A secure passphrase 2026', 'stored-bcrypt-hash');
+    expect(sessions.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        currentTokenHash: 'a'.repeat(64),
+        lastActivityAt: new Date(1_700_000_000_000),
+        idleExpiresAt: new Date(1_700_000_000_000 + 7 * 24 * 60 * 60 * 1000),
+        absoluteExpiresAt: new Date(1_700_000_000_000 + 30 * 24 * 60 * 60 * 1000),
+      }),
+    );
+    expect(JSON.stringify(sessions.create.mock.calls[0][0])).not.toContain('opaque-refresh-token');
+    expect(accessTokens.issue).toHaveBeenCalledWith({
+      userId: '65f000000000000000000001',
+      sessionId: '65f000000000000000000002',
+      role: 'Sales Representative',
+    });
+    expect(result).toMatchObject({
+      accessToken: 'signed-access-token',
+      refreshToken: 'opaque-refresh-token',
+      user: { email: 'rep@example.com', role: 'Sales Representative' },
+    });
+  });
+
+  it.each([
+    [
+      'unknown account',
+      { users: { findByEmailForAuthentication: vi.fn().mockResolvedValue(null) } },
+    ],
+    ['pending account', { user: { status: 'pendingActivation' } }],
+    ['deactivated account', { user: { status: 'deactivated' } }],
+    ['Admin requiring MFA', { user: { role: 'Admin', mfa: { status: 'required' } } }],
+    [
+      'Admin marked enrolled before MFA verification exists',
+      { user: { role: 'Admin', mfa: { status: 'enrolled' } } },
+    ],
+  ])('uses the same failure for %s', async (_case, overrides) => {
+    const { auth, sessions, passwords, securityEvents } = harness(overrides);
+    await expect(
+      auth.login({ email: 'rep@example.com', password: 'A secure passphrase 2026' }),
+    ).rejects.toMatchObject({ name: 'AuthenticationFailedError' });
+    expect(passwords.verify).toHaveBeenCalledOnce();
+    expect(sessions.create).not.toHaveBeenCalled();
+    expect(securityEvents.record).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'login.failed' }),
+    );
+  });
+
+  it('returns the same generic failure for wrong passwords', async () => {
+    const { auth, sessions } = harness({ passwords: { verify: vi.fn().mockResolvedValue(false) } });
+    await expect(
+      auth.login({ email: 'rep@example.com', password: 'wrong passphrase 2026' }),
+    ).rejects.toMatchObject({ name: 'AuthenticationFailedError' });
+    expect(sessions.create).not.toHaveBeenCalled();
+  });
+
+  it('revokes on recognized refresh-token reuse and rejects that token family', async () => {
+    const { auth, sessions, securityEvents } = harness();
+    sessions.rotate.mockResolvedValueOnce(null);
+    sessions.revokeUsedTokenHash.mockResolvedValueOnce(1);
+    await expect(auth.refresh('opaque-refresh-token')).rejects.toMatchObject({
+      name: 'SessionRefreshFailedError',
+    });
+    expect(sessions.revokeUsedTokenHash).toHaveBeenCalledWith('a'.repeat(64), expect.any(Date));
+    expect(securityEvents.record).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'refresh.reuse_detected' }),
+    );
+  });
+
+  it('validates session state on access-token authentication', async () => {
+    const { auth, sessions } = harness();
+    await expect(auth.authenticateAccessToken('signed-access-token')).resolves.toMatchObject({
+      userId: '65f000000000000000000001',
+      sessionId: '65f000000000000000000002',
+    });
+    sessions.isActive.mockResolvedValueOnce(false);
+    await expect(auth.authenticateAccessToken('signed-access-token')).rejects.toMatchObject({
+      name: 'AuthenticationFailedError',
+    });
+  });
+});
