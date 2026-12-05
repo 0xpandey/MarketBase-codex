@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import {
+  findImportCycles,
+  inspectModuleImport,
+  parseImports,
+  resolveRelativeImport,
+} from './boundaries.js';
+
+describe('Modular Monolith boundary rules', () => {
+  it('parses static imports and re-exports', () => {
+    expect(parseImports("import x from './x.js'; export { y } from '../y.js';")).toEqual([
+      './x.js',
+      '../y.js',
+    ]);
+  });
+
+  it('allows cross-module access through a public entry point only', () => {
+    expect(
+      inspectModuleImport(
+        'apps/api/src/modules/leads/application/createLead.js',
+        'apps/api/src/modules/companies/index.js',
+      ),
+    ).toBeNull();
+    expect(
+      inspectModuleImport(
+        'apps/api/src/modules/leads/application/createLead.js',
+        'apps/api/src/modules/companies/infrastructure/companyModel.js',
+      ),
+    ).toMatch(/index\.js/);
+  });
+
+  it('prevents domain code from depending on infrastructure', () => {
+    expect(
+      inspectModuleImport(
+        'apps/api/src/modules/companies/domain/company.js',
+        'apps/api/src/modules/companies/infrastructure/companyModel.js',
+      ),
+    ).toMatch(/domain must not depend on infrastructure/);
+    expect(
+      inspectModuleImport('apps/api/src/modules/companies/domain/company.js', null, 'mongoose'),
+    ).toMatch(/must not depend directly on package/);
+  });
+
+  it('allows a public module entry to expose its application interface', () => {
+    expect(
+      inspectModuleImport(
+        'apps/api/src/modules/companies/index.js',
+        'apps/api/src/modules/companies/application/queries.js',
+        './application/queries.js',
+      ),
+    ).toBeNull();
+  });
+
+  it('resolves local imports and reports cycles', () => {
+    const files = new Set(['src/a.js', 'src/b.js']);
+    expect(resolveRelativeImport('src/a.js', './b.js', files)).toBe('src/b.js');
+    expect(
+      findImportCycles(
+        new Map([
+          ['src/a.js', ['src/b.js']],
+          ['src/b.js', ['src/a.js']],
+        ]),
+      ),
+    ).toHaveLength(1);
+  });
+});

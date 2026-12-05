@@ -1,0 +1,34 @@
+{
+  "name": "marketpulse",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/web",
+    "apps/api",
+    "apps/erp-demo",
+    "packages/shared"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,web,erp \"npm:dev --workspace=@marketpulse/api\" \"npm:dev --workspace=@marketpulse/web\" \"npm:dev --workspace=@marketpulse/erp-demo\"",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "lint": "eslint . && npm run architecture:check",
+    "architecture:check": "node scripts/check-api-architecture.js",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "concurrently": "^9.2.1",
+    "eslint": "^9.39.1",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "eslint-plugin-react-refresh": "^0.4.24",
+    "globals": "^16.5.0",
+    "prettier": "^3.6.2"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  }
+}
