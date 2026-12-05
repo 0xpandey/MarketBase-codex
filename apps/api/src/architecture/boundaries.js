@@ -33,8 +33,14 @@ export function inspectModuleImport(fromPath, toPath, specifier = '') {
   }
 
   if (!target) {
-    if (specifier === '@marketpulse/shared') return null;
     const normalizedTarget = toPath?.replaceAll('\\', '/') ?? '';
+    if (
+      source.layer === 'infrastructure' &&
+      normalizedTarget.endsWith('apps/api/src/infrastructure/database/connection.js')
+    ) {
+      return null;
+    }
+    if (specifier === '@marketpulse/shared') return null;
     if (normalizedTarget.includes('/shared/')) return null;
     if (!specifier.startsWith('.') && ['domain', 'application', 'public'].includes(source.layer)) {
       return `${source.layer} must not depend directly on package "${specifier}".`;

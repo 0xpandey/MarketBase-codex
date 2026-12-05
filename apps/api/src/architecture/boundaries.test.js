@@ -41,6 +41,23 @@ describe('Modular Monolith boundary rules', () => {
     ).toMatch(/must not depend directly on package/);
   });
 
+  it('allows module infrastructure to use the shared database connection adapter', () => {
+    expect(
+      inspectModuleImport(
+        'apps/api/src/modules/identity/infrastructure/bootstrapAdmin.js',
+        'apps/api/src/infrastructure/database/connection.js',
+        '../../../infrastructure/database/connection.js',
+      ),
+    ).toBeNull();
+    expect(
+      inspectModuleImport(
+        'apps/api/src/modules/identity/infrastructure/bootstrapAdmin.js',
+        'apps/api/src/modules/companies/infrastructure/companyModel.js',
+        '../../companies/infrastructure/companyModel.js',
+      ),
+    ).toMatch(/index\.js/);
+  });
+
   it('allows a public module entry to expose its application interface', () => {
     expect(
       inspectModuleImport(

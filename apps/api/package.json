@@ -6,11 +6,13 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
-    "build": "node --check src/server.js && node --check src/app/createApp.js && node --check src/app/startServer.js",
+    "bootstrap:admin": "node src/modules/identity/infrastructure/bootstrapAdmin.js",
+    "build": "node --check src/server.js && node --check src/app/createApp.js && node --check src/app/startServer.js && node --check src/modules/identity/infrastructure/bootstrapAdmin.js",
     "test": "vitest run"
   },
   "dependencies": {
     "@marketpulse/shared": "*",
+    "bcrypt": "^6.0.0",
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
     "mongoose": "^9.0.0",

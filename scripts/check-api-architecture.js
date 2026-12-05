@@ -21,7 +21,11 @@ async function collectJavaScriptFiles(directory) {
   return nested.flat();
 }
 
-const absoluteFiles = await collectJavaScriptFiles(apiRoot);
+// Tests may import test runners and private module implementation details; only
+// production JavaScript participates in the module dependency graph.
+const absoluteFiles = (await collectJavaScriptFiles(apiRoot)).filter(
+  (file) => !file.endsWith('.test.js'),
+);
 const files = new Set(
   absoluteFiles.map((file) => path.relative(process.cwd(), file).replaceAll('\\', '/')),
 );
