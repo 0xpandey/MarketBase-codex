@@ -3,6 +3,8 @@ import { createEmployeeCredentialsService } from '../application/employeeCredent
 import { createMfaService } from '../application/mfa.js';
 import { DEFAULT_LOGIN_RATE_LIMITS } from '../../../shared/loginRateLimits.js';
 import { createLoginRateLimiter } from '../application/loginRateLimiter.js';
+import { createPublicCredentialRateLimiter } from '../application/publicCredentialRateLimiter.js';
+import { DEFAULT_PUBLIC_CREDENTIAL_RATE_LIMITS } from '../../../shared/publicCredentialRateLimits.js';
 import { withDatabaseTransaction } from '../../../infrastructure/database/transactions.js';
 import { passwordService } from './password.service.js';
 import { userRepository } from './user.repository.js';
@@ -57,6 +59,19 @@ export function createIdentityRuntime({ config, logger, clock = () => Date.now()
     identifierKey: (identifier) => credentials.hashSecurityIdentifier(identifier),
     ipKey: (ip) => credentials.hashSecurityIdentifier(`ip:${ip}`),
   });
+  const publicCredentialRateLimiter = createPublicCredentialRateLimiter({
+    clock,
+    keyForToken: (token) => credentials.hashSecurityIdentifier(`public-token:${token}`),
+    keyForIp: (ip) => credentials.hashSecurityIdentifier(`public-token-ip:${ip}`),
+    limits: {
+      token:
+        config?.PUBLIC_TOKEN_MAX_FAILURES_PER_TOKEN ?? DEFAULT_PUBLIC_CREDENTIAL_RATE_LIMITS.token,
+      ip: config?.PUBLIC_TOKEN_MAX_FAILURES_PER_IP ?? DEFAULT_PUBLIC_CREDENTIAL_RATE_LIMITS.ip,
+      windowMs:
+        (config?.PUBLIC_TOKEN_RATE_LIMIT_WINDOW_SECONDS ??
+          DEFAULT_PUBLIC_CREDENTIAL_RATE_LIMITS.windowMs / 1000) * 1000,
+    },
+  });
   const mfaChallengeTokens = createMfaChallengeTokenService({
     secret: config?.JWT_ACCESS_SECRET,
     issuer: config?.JWT_ISSUER,
@@ -104,6 +119,7 @@ export function createIdentityRuntime({ config, logger, clock = () => Date.now()
     mfa,
     employeeCredentials,
     rateLimiter,
+    publicCredentialRateLimiter,
     csrfTokens: Object.freeze({
       createCsrfToken: () => credentials.createCsrfToken(),
       verifyCsrfToken: (cookieToken, submittedToken) =>
@@ -111,6 +127,14 @@ export function createIdentityRuntime({ config, logger, clock = () => Date.now()
     }),
     async recordRateLimit({ identifier, requestId, dimension }) {
       await securityEvents.record({ type: 'login.rate_limited', identifier, requestId, dimension });
+    },
+    async recordPublicCredentialRateLimit({ requestId, dimension, operation }) {
+      await securityEvents.record({
+        type: 'public_credential.rate_limited',
+        requestId,
+        dimension,
+        action: operation,
+      });
     },
     async recordAdminActionDenied({ actorId, action }) {
       await securityEvents.record({

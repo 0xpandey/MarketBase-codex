@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { registerMiddleware } from '../../app/registerMiddleware.js';
 import { registerRoutes } from '../../app/registerRoutes.js';
 import { createAccessTokenMiddleware } from '../http/middleware/accessToken.js';
+import { createPublicCredentialRateLimiter } from '../../modules/identity/application/publicCredentialRateLimiter.js';
 
 const config = {
   NODE_ENV: 'development',
@@ -38,6 +39,10 @@ function runtime(overrides = {}) {
       consume: vi.fn(() => ({ allowed: true, release: vi.fn() })),
       clearIdentifier: vi.fn(),
     },
+    publicCredentialRateLimiter: createPublicCredentialRateLimiter({
+      keyForToken: (token) => token,
+      keyForIp: (ip) => ip,
+    }),
     recordRateLimit: vi.fn(),
     ...overrides,
   };
@@ -218,5 +223,17 @@ describe('authentication HTTP routes', () => {
     auth.authenticateAccessToken.mockRejectedValueOnce({ name: 'AuthenticationFailedError' });
     const invalid = await request(app).get('/private').set('Authorization', 'Bearer bad-token');
     expect(invalid.status).toBe(401);
+  });
+
+  it('rejects unsupported login and refresh body fields', async () => {
+    const { app, authRuntime } = createTestApp();
+    const login = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'rep@example.com', password: 'A secure passphrase 2026', role: 'Admin' });
+    expect(login.status).toBe(400);
+    expect(authRuntime.auth.login).not.toHaveBeenCalled();
+    const refresh = await request(app).post('/api/v1/auth/refresh').send({ userId: 'attacker-id' });
+    expect(refresh.status).toBe(400);
+    expect(authRuntime.auth.refresh).not.toHaveBeenCalled();
   });
 });

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { Buffer } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
 import { DEFAULT_LOGIN_RATE_LIMITS } from '../shared/loginRateLimits.js';
+import { DEFAULT_PUBLIC_CREDENTIAL_RATE_LIMITS } from '../shared/publicCredentialRateLimits.js';
 import { parseMfaEncryptionKeyring } from './mfaEncryption.js';
 
 dotenv.config({ path: fileURLToPath(new URL('../../../../.env', import.meta.url)) });
@@ -35,6 +36,21 @@ export const envSchema = z
       .int()
       .positive()
       .default(DEFAULT_LOGIN_RATE_LIMITS.ip),
+    PUBLIC_TOKEN_MAX_FAILURES_PER_TOKEN: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(DEFAULT_PUBLIC_CREDENTIAL_RATE_LIMITS.token),
+    PUBLIC_TOKEN_MAX_FAILURES_PER_IP: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(DEFAULT_PUBLIC_CREDENTIAL_RATE_LIMITS.ip),
+    PUBLIC_TOKEN_RATE_LIMIT_WINDOW_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(DEFAULT_PUBLIC_CREDENTIAL_RATE_LIMITS.windowMs / 1000),
   })
   .superRefine((config, context) => {
     const hasMfaKeys = Boolean(config.MFA_ENCRYPTION_KEYS || config.MFA_ENCRYPTION_ACTIVE_KEY_ID);

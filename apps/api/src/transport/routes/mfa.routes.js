@@ -13,6 +13,14 @@ import {
   setAuthCookies,
 } from '../http/cookies.js';
 import { sendJson } from '../http/responses/sendJson.js';
+import { z } from 'zod';
+import { validateBody } from '../http/middleware/requestValidation.js';
+
+const challengeBody = z.object({ challengeToken: z.string() }).strict();
+const challengeCodeBody = z.object({ challengeToken: z.string(), code: z.string() }).strict();
+const codeBody = z.object({ code: z.string() }).strict();
+const passwordBody = z.object({ password: z.string() }).strict();
+const passwordCodeBody = z.object({ password: z.string(), code: z.string() }).strict();
 
 function genericAuthenticationFailure(response) {
   return sendJson(response, 401, {
@@ -57,6 +65,9 @@ function handleError(error, response, next) {
 
 export function createMfaRouter({ authRuntime, config }) {
   const router = Router();
+  if (!authRuntime.publicCredentialRateLimiter) {
+    throw new TypeError('Public credential rate limiting is required.');
+  }
   const authenticate = createAccessTokenMiddleware({ auth: authRuntime.auth });
   router.use((_request, response, next) => {
     response.setHeader('Cache-Control', 'no-store');
@@ -76,14 +87,39 @@ export function createMfaRouter({ authRuntime, config }) {
     return authenticate(request, response, next);
   }
 
+  function limitEnrollmentChallenge(request, response, next) {
+    const ticket = authRuntime.publicCredentialRateLimiter.consume({
+      ip: request.ip,
+      token: request.body.challengeToken,
+    });
+    if (!ticket.allowed) {
+      void Promise.resolve(
+        authRuntime.recordPublicCredentialRateLimit?.({
+          requestId: response.getHeader('X-Request-Id'),
+          dimension: ticket.dimension,
+          operation: 'mfa.enrollment.start',
+        }),
+      ).catch(() => {});
+      response.setHeader('Retry-After', String(ticket.retryAfter));
+      return sendJson(response, 429, {
+        error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again later.' },
+      });
+    }
+    response.locals.credentialRateLimitTicket = ticket;
+    return next();
+  }
+
   router.post(
     '/mfa/enrollment/start',
+    validateBody(challengeBody),
     requireCsrfWhenRefreshCookiePresent,
+    limitEnrollmentChallenge,
     async (request, response, next) => {
       try {
         const result = await authRuntime.mfa.beginAdminEnrollment({
           challengeToken: request.body?.challengeToken,
         });
+        response.locals.credentialRateLimitTicket.release();
         return sendJson(response, 200, { data: result });
       } catch (error) {
         return handleError(error, response, next);
@@ -93,6 +129,7 @@ export function createMfaRouter({ authRuntime, config }) {
 
   router.post(
     '/mfa/enrollment/verify',
+    validateBody(challengeCodeBody),
     requireCsrfWhenRefreshCookiePresent,
     async (request, response, next) => {
       try {
@@ -117,6 +154,7 @@ export function createMfaRouter({ authRuntime, config }) {
 
   router.post(
     '/mfa/verify',
+    validateBody(challengeCodeBody),
     requireCsrfWhenRefreshCookiePresent,
     async (request, response, next) => {
       try {
@@ -138,6 +176,7 @@ export function createMfaRouter({ authRuntime, config }) {
   router.post(
     '/mfa/employee/enrollment/start',
     authenticated,
+    validateBody(passwordBody),
     requireCsrfWhenRefreshCookiePresent,
     async (request, response, next) => {
       try {
@@ -156,6 +195,7 @@ export function createMfaRouter({ authRuntime, config }) {
   router.post(
     '/mfa/employee/enrollment/verify',
     authenticated,
+    validateBody(codeBody),
     requireCsrfWhenRefreshCookiePresent,
     async (request, response, next) => {
       try {
@@ -174,6 +214,7 @@ export function createMfaRouter({ authRuntime, config }) {
   router.post(
     '/mfa/recovery-codes/regenerate',
     authenticated,
+    validateBody(passwordCodeBody),
     requireCsrfWhenRefreshCookiePresent,
     async (request, response, next) => {
       try {
@@ -193,6 +234,7 @@ export function createMfaRouter({ authRuntime, config }) {
   router.post(
     '/mfa/disable',
     authenticated,
+    validateBody(passwordCodeBody),
     requireCsrfWhenRefreshCookiePresent,
     async (request, response, next) => {
       try {

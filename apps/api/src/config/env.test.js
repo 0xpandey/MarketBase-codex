@@ -39,6 +39,21 @@ describe('API environment validation', () => {
     });
   });
 
+  it('allows operators to configure public token, IP, and window limits', () => {
+    const result = envSchema.safeParse({
+      NODE_ENV: 'test',
+      PUBLIC_TOKEN_MAX_FAILURES_PER_TOKEN: '12',
+      PUBLIC_TOKEN_MAX_FAILURES_PER_IP: '35',
+      PUBLIC_TOKEN_RATE_LIMIT_WINDOW_SECONDS: '600',
+    });
+    expect(result.success).toBe(true);
+    expect(result.data).toMatchObject({
+      PUBLIC_TOKEN_MAX_FAILURES_PER_TOKEN: 12,
+      PUBLIC_TOKEN_MAX_FAILURES_PER_IP: 35,
+      PUBLIC_TOKEN_RATE_LIMIT_WINDOW_SECONDS: 600,
+    });
+  });
+
   it('requires secrets and exact secure origins for production', () => {
     const missingConfig = envSchema.safeParse({ NODE_ENV: 'production' });
     expect(missingConfig.success).toBe(false);

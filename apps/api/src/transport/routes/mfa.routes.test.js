@@ -7,6 +7,7 @@ import {
   MfaVerificationFailedError,
 } from '../../modules/identity/index.js';
 import { createMfaRouter } from './mfa.routes.js';
+import { createPublicCredentialRateLimiter } from '../../modules/identity/application/publicCredentialRateLimiter.js';
 
 const config = { NODE_ENV: 'development' };
 
@@ -52,6 +53,10 @@ function makeApp({ role = 'Sales Representative', mfaOverrides = {}, authOverrid
     csrfTokens: {
       verifyCsrfToken: vi.fn((cookie, header) => cookie === header),
     },
+    publicCredentialRateLimiter: createPublicCredentialRateLimiter({
+      keyForToken: (token) => token,
+      keyForIp: (ip) => ip,
+    }),
   };
   const appLogger = { error: vi.fn() };
   const app = express();
@@ -122,10 +127,16 @@ describe('MFA HTTP routes', () => {
 
   it('uses the authenticated user ID for optional MFA and exposes recovery codes only after verified enrollment', async () => {
     const { app, authRuntime } = makeApp();
-    const started = await request(app)
+    const spoofed = await request(app)
       .post('/api/v1/auth/mfa/employee/enrollment/start')
       .set('Authorization', 'Bearer employee-access-token')
       .send({ password: 'current password', userId: 'attacker-controlled-id' });
+    expect(spoofed.status).toBe(400);
+    expect(authRuntime.mfa.beginEmployeeEnrollment).not.toHaveBeenCalled();
+    const started = await request(app)
+      .post('/api/v1/auth/mfa/employee/enrollment/start')
+      .set('Authorization', 'Bearer employee-access-token')
+      .send({ password: 'current password' });
     expect(started.status).toBe(200);
     expect(authRuntime.mfa.beginEmployeeEnrollment).toHaveBeenCalledWith({
       userId: '65f000000000000000000001',

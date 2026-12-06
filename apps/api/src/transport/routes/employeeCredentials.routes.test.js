@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { registerErrorHandlers, registerMiddleware } from '../../app/registerMiddleware.js';
 import { createAccountRecoveryRouter } from './accountRecovery.routes.js';
 import { createUsersRouter } from './users.routes.js';
+import { createPublicCredentialRateLimiter } from '../../modules/identity/application/publicCredentialRateLimiter.js';
+import { InvitationInvalidError } from '../../modules/identity/application/employeeCredentialErrors.js';
 
 function makeApp({ role = 'Admin', overrides = {} } = {}) {
   const authRuntime = {
@@ -40,6 +42,10 @@ function makeApp({ role = 'Admin', overrides = {} } = {}) {
       completePasswordReset: vi.fn().mockResolvedValue({ completed: true }),
     },
     recordAdminActionDenied: vi.fn().mockResolvedValue(undefined),
+    publicCredentialRateLimiter: createPublicCredentialRateLimiter({
+      keyForToken: (token) => token,
+      keyForIp: (ip) => ip,
+    }),
     ...overrides,
   };
   const appLogger = { error: vi.fn() };
@@ -57,7 +63,7 @@ describe('employee invitation and password recovery routes', () => {
     const response = await request(app)
       .post('/api/v1/users')
       .set('Authorization', 'Bearer test-access')
-      .send({ email: 'rep@example.com', role: 'Sales Representative', status: 'active' });
+      .send({ email: 'rep@example.com', role: 'Sales Representative' });
     expect(response.status).toBe(201);
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.body.data).toMatchObject({
@@ -102,7 +108,7 @@ describe('employee invitation and password recovery routes', () => {
 
     const accepted = await request(app)
       .post('/api/v1/auth/invitations/accept')
-      .send({ token: 'invitation-token', password: 'A strong passphrase 2026', role: 'Admin' });
+      .send({ token: 'invitation-token', password: 'A strong passphrase 2026' });
     expect(accepted.status).toBe(200);
     expect(accepted.body.data.user.role).toBe('Sales Representative');
     expect(accepted.body.data.user).not.toHaveProperty('passwordHash');
@@ -125,5 +131,58 @@ describe('employee invitation and password recovery routes', () => {
     expect(response.status).toBe(401);
     expect(authRuntime.employeeCredentials.inviteEmployee).not.toHaveBeenCalled();
     expect(authRuntime.recordAdminActionDenied).toHaveBeenCalledWith({ action: 'employee.invite' });
+  });
+
+  it('rejects unsupported invitation fields instead of ignoring privilege-bearing input', async () => {
+    const { app, authRuntime } = makeApp();
+    const response = await request(app)
+      .post('/api/v1/users')
+      .set('Authorization', 'Bearer test-access')
+      .send({ email: 'rep@example.com', role: 'Sales Representative', status: 'active' });
+    expect(response.status).toBe(400);
+    expect(authRuntime.employeeCredentials.inviteEmployee).not.toHaveBeenCalled();
+  });
+
+  it('does not expose account lifecycle or role-change operations through alternate methods', async () => {
+    const { app } = makeApp();
+    for (const method of ['get', 'put', 'patch', 'delete']) {
+      const response = await request(app)[method]('/api/v1/users/65f000000000000000000001');
+      expect(response.status).toBe(404);
+    }
+  });
+
+  it('applies the configured token and shared-IP thresholds to public invitation attempts', async () => {
+    const { app, authRuntime } = makeApp();
+    authRuntime.employeeCredentials.acceptInvitation.mockRejectedValue(
+      new InvitationInvalidError(),
+    );
+    for (let index = 0; index < 10; index++) {
+      const response = await request(app)
+        .post('/api/v1/auth/invitations/accept')
+        .send({ token: 'same-invitation-token', password: 'A strong passphrase 2026' });
+      expect(response.status).toBe(400);
+    }
+    const tokenLimited = await request(app)
+      .post('/api/v1/auth/invitations/accept')
+      .send({ token: 'same-invitation-token', password: 'A strong passphrase 2026' });
+    expect(tokenLimited.status).toBe(429);
+    expect(authRuntime.employeeCredentials.acceptInvitation).toHaveBeenCalledTimes(10);
+
+    const ipApp = makeApp();
+    ipApp.authRuntime.employeeCredentials.acceptInvitation.mockRejectedValue(
+      new InvitationInvalidError(),
+    );
+    for (let index = 0; index < 30; index++) {
+      const response = await request(ipApp.app)
+        .post('/api/v1/auth/invitations/accept')
+        .send({ token: `different-token-${index}`, password: 'A strong passphrase 2026' });
+      expect(response.status).toBe(400);
+    }
+    const ipLimited = await request(ipApp.app)
+      .post('/api/v1/auth/invitations/accept')
+      .send({ token: 'different-token-31', password: 'A strong passphrase 2026' });
+    expect(ipLimited.status).toBe(429);
+    expect(ipLimited.headers['retry-after']).toBeTruthy();
+    expect(ipApp.authRuntime.employeeCredentials.acceptInvitation).toHaveBeenCalledTimes(30);
   });
 });

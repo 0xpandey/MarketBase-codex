@@ -7,6 +7,12 @@ import {
 } from '../../modules/identity/index.js';
 import { sendJson } from '../http/responses/sendJson.js';
 import { createAccessTokenMiddleware } from '../http/middleware/accessToken.js';
+import { requireRole } from '../http/middleware/authorization.js';
+import { validateBody } from '../http/middleware/requestValidation.js';
+import { z } from 'zod';
+
+const inviteBody = z.object({ email: z.string(), role: z.string() }).strict();
+const emptyBody = z.object({}).strict();
 
 function forbidden(response) {
   return sendJson(response, 403, {
@@ -42,49 +48,54 @@ export function createUsersRouter({ authRuntime }) {
       });
       return authenticate(request, response, (error) => {
         if (error) return next(error);
-        if (request.auth?.role !== 'Admin') {
-          recordDenied(authRuntime, { actorId: request.auth?.userId, action });
-          return forbidden(response);
-        }
-        return next();
+        return requireRole('Admin', {
+          onDenied: (identity) =>
+            recordDenied(authRuntime, { actorId: identity.auth.userId, action }),
+        })(request, response, next);
       });
     };
   }
 
-  router.post('/', requireAdmin('employee.invite'), async (request, response, next) => {
-    try {
-      const result = await authRuntime.employeeCredentials.inviteEmployee({
-        actor: request.auth,
-        email: request.body?.email,
-        role: request.body?.role,
-      });
-      return sendJson(response, 201, {
-        data: {
-          user: result.user,
-          invitationToken: result.invitationToken,
-          expiresAt: result.expiresAt,
-        },
-      });
-    } catch (error) {
-      if (error instanceof TypeError) return invalidRequest(response, error.message);
-      if (error instanceof IdentityAccessDeniedError) return forbidden(response);
-      if (error instanceof InvitationAlreadyPendingError) {
-        return sendJson(response, 409, {
-          error: { code: 'INVITATION_ALREADY_PENDING', message: error.message },
+  router.post(
+    '/',
+    requireAdmin('employee.invite'),
+    validateBody(inviteBody),
+    async (request, response, next) => {
+      try {
+        const result = await authRuntime.employeeCredentials.inviteEmployee({
+          actor: request.auth,
+          email: request.body?.email,
+          role: request.body?.role,
         });
-      }
-      if (error instanceof EmployeeEmailUnavailableError) {
-        return sendJson(response, 409, {
-          error: { code: 'EMPLOYEE_EMAIL_UNAVAILABLE', message: error.message },
+        return sendJson(response, 201, {
+          data: {
+            user: result.user,
+            invitationToken: result.invitationToken,
+            expiresAt: result.expiresAt,
+          },
         });
+      } catch (error) {
+        if (error instanceof TypeError) return invalidRequest(response, error.message);
+        if (error instanceof IdentityAccessDeniedError) return forbidden(response);
+        if (error instanceof InvitationAlreadyPendingError) {
+          return sendJson(response, 409, {
+            error: { code: 'INVITATION_ALREADY_PENDING', message: error.message },
+          });
+        }
+        if (error instanceof EmployeeEmailUnavailableError) {
+          return sendJson(response, 409, {
+            error: { code: 'EMPLOYEE_EMAIL_UNAVAILABLE', message: error.message },
+          });
+        }
+        return next(error);
       }
-      return next(error);
-    }
-  });
+    },
+  );
 
   router.post(
     '/:userId/password-resets',
     requireAdmin('password_reset.initiate'),
+    validateBody(emptyBody),
     async (request, response, next) => {
       try {
         const result = await authRuntime.employeeCredentials.initiatePasswordReset({

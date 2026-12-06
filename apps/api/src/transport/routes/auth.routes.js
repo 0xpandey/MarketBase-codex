@@ -1,5 +1,10 @@
 import { Router } from 'express';
 import { sendJson } from '../http/responses/sendJson.js';
+import { z } from 'zod';
+import { validateBody } from '../http/middleware/requestValidation.js';
+
+const loginBody = z.object({ email: z.string(), password: z.string() }).strict();
+const emptyBody = z.object({}).strict();
 import {
   CSRF_COOKIE_NAME,
   REFRESH_COOKIE_NAME,
@@ -21,6 +26,9 @@ function csrfFailure(response) {
 }
 
 export function createAuthRouter({ authRuntime, config }) {
+  if (!authRuntime.publicCredentialRateLimiter) {
+    throw new TypeError('Public credential rate limiting is required.');
+  }
   const router = Router();
   const { auth, csrfTokens, rateLimiter } = authRuntime;
   router.use((_request, response, next) => {
@@ -37,7 +45,29 @@ export function createAuthRouter({ authRuntime, config }) {
     return next();
   }
 
-  router.post('/login', async (request, response, next) => {
+  function limitRefreshAttempts(request, response, next) {
+    const ticket = authRuntime.publicCredentialRateLimiter.consume({
+      ip: request.ip,
+      token: readCookie(request, REFRESH_COOKIE_NAME),
+    });
+    if (!ticket.allowed) {
+      void Promise.resolve(
+        authRuntime.recordPublicCredentialRateLimit?.({
+          requestId: response.getHeader('X-Request-Id'),
+          dimension: ticket.dimension,
+          operation: 'auth.refresh',
+        }),
+      ).catch(() => {});
+      response.setHeader('Retry-After', String(ticket.retryAfter));
+      return sendJson(response, 429, {
+        error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again later.' },
+      });
+    }
+    response.locals.credentialRateLimitTicket = ticket;
+    return next();
+  }
+
+  router.post('/login', validateBody(loginBody), async (request, response, next) => {
     const identifier = typeof request.body?.email === 'string' ? request.body.email : '';
     const ticket = rateLimiter.consume({ ip: request.ip, identifier });
     if (!ticket.allowed) {
@@ -80,30 +110,42 @@ export function createAuthRouter({ authRuntime, config }) {
     }
   });
 
-  router.post('/refresh', requireCsrfWhenCookieAuthenticated, async (request, response, next) => {
-    const refreshToken = readCookie(request, REFRESH_COOKIE_NAME);
-    try {
-      const result = await auth.refresh(refreshToken);
-      setAuthCookies(response, result, config);
-      return sendJson(response, 200, { data: { accessToken: result.accessToken } });
-    } catch (error) {
-      if (error?.name === 'SessionRefreshFailedError') {
-        clearAuthCookies(response, config);
-        return invalidCredentials(response);
+  router.post(
+    '/refresh',
+    validateBody(emptyBody),
+    requireCsrfWhenCookieAuthenticated,
+    limitRefreshAttempts,
+    async (request, response, next) => {
+      const refreshToken = readCookie(request, REFRESH_COOKIE_NAME);
+      try {
+        const result = await auth.refresh(refreshToken);
+        response.locals.credentialRateLimitTicket.release();
+        setAuthCookies(response, result, config);
+        return sendJson(response, 200, { data: { accessToken: result.accessToken } });
+      } catch (error) {
+        if (error?.name === 'SessionRefreshFailedError') {
+          clearAuthCookies(response, config);
+          return invalidCredentials(response);
+        }
+        return next(error);
       }
-      return next(error);
-    }
-  });
+    },
+  );
 
-  router.post('/logout', requireCsrfWhenCookieAuthenticated, async (request, response, next) => {
-    try {
-      await auth.logout(readCookie(request, REFRESH_COOKIE_NAME));
-      clearAuthCookies(response, config);
-      return response.status(204).end();
-    } catch (error) {
-      return next(error);
-    }
-  });
+  router.post(
+    '/logout',
+    validateBody(emptyBody),
+    requireCsrfWhenCookieAuthenticated,
+    async (request, response, next) => {
+      try {
+        await auth.logout(readCookie(request, REFRESH_COOKIE_NAME));
+        clearAuthCookies(response, config);
+        return response.status(204).end();
+      } catch (error) {
+        return next(error);
+      }
+    },
+  );
 
   return router;
 }
