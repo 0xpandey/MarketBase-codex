@@ -62,4 +62,34 @@ describe('Identity User model', () => {
     expect(serialized).not.toContain('bootstrapKey');
     expect(user.toJSON()).toMatchObject({ email: 'admin@example.com', role: 'Admin' });
   });
+
+  it('never serializes encrypted or pending MFA secrets, recovery hashes, or replay metadata', async () => {
+    const user = validUser({
+      mfa: {
+        status: 'enrolled',
+        secret: {
+          ciphertext: 'encrypted-secret',
+          nonce: 'nonce-value',
+          authTag: 'tag-value',
+          keyId: 'mfa-key-1',
+        },
+        pendingSecret: { ciphertext: 'pending-secret', nonce: 'n', authTag: 't', keyId: 'id' },
+        verifiedAt: new Date(),
+        lastTotpTimeStep: 123,
+        recoveryCodeHashes: ['recovery-hash-value'],
+      },
+    });
+    await user.validate();
+    const serialized = JSON.stringify(user);
+    for (const value of [
+      'encrypted-secret',
+      'pending-secret',
+      'recovery-hash-value',
+      'lastTotpTimeStep',
+      'verifiedAt',
+    ]) {
+      expect(serialized).not.toContain(value);
+    }
+    expect(user.toJSON().mfa.status).toBe('enrolled');
+  });
 });

@@ -4,6 +4,8 @@ import { createAuthenticationService } from './authentication.js';
 function harness({
   user,
   users = {},
+  mfa,
+  rateLimiter: rateLimiterOverride,
   passwords: passwordOverrides = {},
   now = 1_700_000_000_000,
 } = {}) {
@@ -38,6 +40,7 @@ function harness({
     }),
   };
   const securityEvents = { record: vi.fn().mockResolvedValue(undefined) };
+  const rateLimiter = rateLimiterOverride ?? { clearIdentifier: vi.fn() };
   const account = {
     _id: '65f000000000000000000001',
     email: 'rep@example.com',
@@ -58,15 +61,26 @@ function harness({
     passwords,
     credentials,
     accessTokens,
+    mfa,
+    rateLimiter,
     securityEvents,
     clock: () => now,
   });
-  return { auth, account, sessions, passwords, credentials, accessTokens, securityEvents };
+  return {
+    auth,
+    account,
+    sessions,
+    passwords,
+    credentials,
+    accessTokens,
+    rateLimiter,
+    securityEvents,
+  };
 }
 
 describe('Identity authentication application service', () => {
   it('authenticates active non-Admin accounts and persists only the refresh hash', async () => {
-    const { auth, sessions, passwords, accessTokens } = harness();
+    const { auth, sessions, passwords, accessTokens, rateLimiter } = harness();
     const result = await auth.login({
       email: ' REP@Example.com ',
       password: 'A secure passphrase 2026',
@@ -91,6 +105,44 @@ describe('Identity authentication application service', () => {
       refreshToken: 'opaque-refresh-token',
       user: { email: 'rep@example.com', role: 'Sales Representative' },
     });
+    expect(rateLimiter.clearIdentifier).toHaveBeenCalledWith('rep@example.com');
+  });
+
+  it('clears the email failure counter only after MFA verification produces a normal session', async () => {
+    const rateLimiter = { clearIdentifier: vi.fn() };
+    const admin = {
+      _id: '65f000000000000000000001',
+      email: 'rep@example.com',
+      role: 'Admin',
+      status: 'active',
+      mfa: {
+        status: 'enrolled',
+        verifiedAt: new Date(1_700_000_000_000),
+        secret: { ciphertext: 'ciphertext', nonce: 'nonce', authTag: 'tag', keyId: 'key' },
+      },
+    };
+    const mfa = {
+      verifyLoginChallenge: vi.fn().mockImplementation(async () => {
+        expect(rateLimiter.clearIdentifier).not.toHaveBeenCalled();
+        return admin;
+      }),
+    };
+    const { auth, sessions } = harness({ user: admin, mfa, rateLimiter });
+    sessions.create.mockImplementationOnce(async () => {
+      expect(rateLimiter.clearIdentifier).not.toHaveBeenCalled();
+      return {
+        id: '65f000000000000000000002',
+        userId: '65f000000000000000000001',
+      };
+    });
+
+    await auth.completeMfaLogin({
+      challengeToken: 'challenge',
+      code: '123456',
+      ip: '192.0.2.1',
+    });
+    expect(rateLimiter.clearIdentifier).toHaveBeenCalledOnce();
+    expect(rateLimiter.clearIdentifier).toHaveBeenCalledWith('rep@example.com');
   });
 
   it.each([

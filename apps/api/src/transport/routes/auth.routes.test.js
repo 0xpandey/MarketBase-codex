@@ -88,7 +88,37 @@ describe('authentication HTTP routes', () => {
       email: 'rep@example.com',
       password: 'A secure passphrase 2026',
     });
-    expect(authRuntime.rateLimiter.clearIdentifier).toHaveBeenCalledWith('rep@example.com');
+    expect(authRuntime.rateLimiter.clearIdentifier).not.toHaveBeenCalled();
+  });
+
+  it('returns a restricted MFA challenge without setting a normal session cookie', async () => {
+    const authRuntime = runtime({
+      auth: {
+        ...runtime().auth,
+        login: vi.fn().mockResolvedValue({
+          mfaRequired: true,
+          challengeToken: 'restricted-mfa-challenge',
+          purpose: 'mfaLogin',
+          expiresAt: new Date('2026-01-01T00:05:00.000Z'),
+        }),
+      },
+    });
+    const response = await request(createTestApp(authRuntime).app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'rep@example.com', password: 'A secure passphrase 2026' });
+    expect(response.status).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.body).toMatchObject({
+      data: {
+        mfaRequired: true,
+        challengeToken: 'restricted-mfa-challenge',
+        purpose: 'mfaLogin',
+      },
+    });
+    expect(response.body.data).not.toHaveProperty('accessToken');
+    expect(response.body.data).not.toHaveProperty('refreshToken');
+    expect(authRuntime.rateLimiter.clearIdentifier).not.toHaveBeenCalled();
   });
 
   it('uses generic credential errors and a retry-after response for rate limiting', async () => {

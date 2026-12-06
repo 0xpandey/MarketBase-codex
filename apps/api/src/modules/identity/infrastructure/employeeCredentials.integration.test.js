@@ -17,6 +17,8 @@ const config = {
   CSRF_SECRET: 'integration-csrf-secret-with-at-least-32-bytes',
   JWT_ISSUER: 'marketpulse-api-test',
   JWT_AUDIENCE: 'marketpulse-web-test',
+  MFA_ENCRYPTION_KEYRING: new Map([['test-key', Buffer.alloc(32, 9)]]),
+  MFA_ENCRYPTION_ACTIVE_KEY_ID: 'test-key',
 };
 const logger = { info: vi.fn() };
 let runtime;

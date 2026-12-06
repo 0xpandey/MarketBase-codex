@@ -2,7 +2,9 @@ import dotenv from 'dotenv';
 import { z } from 'zod';
 import { fileURLToPath } from 'node:url';
 import { Buffer } from 'node:buffer';
+import { randomBytes } from 'node:crypto';
 import { DEFAULT_LOGIN_RATE_LIMITS } from '../shared/loginRateLimits.js';
+import { parseMfaEncryptionKeyring } from './mfaEncryption.js';
 
 dotenv.config({ path: fileURLToPath(new URL('../../../../.env', import.meta.url)) });
 
@@ -20,6 +22,9 @@ export const envSchema = z
     JWT_ISSUER: z.string().min(1).default('marketpulse-api'),
     JWT_AUDIENCE: z.string().min(1).default('marketpulse-web'),
     CORS_ALLOWED_ORIGINS: z.string().optional(),
+    MFA_ENCRYPTION_KEYS: z.string().optional(),
+    MFA_ENCRYPTION_ACTIVE_KEY_ID: z.string().optional(),
+    MFA_CHALLENGE_TTL_SECONDS: z.coerce.number().int().min(60).max(900).default(300),
     LOGIN_MAX_FAILURES_PER_EMAIL: z.coerce
       .number()
       .int()
@@ -32,6 +37,22 @@ export const envSchema = z
       .default(DEFAULT_LOGIN_RATE_LIMITS.ip),
   })
   .superRefine((config, context) => {
+    const hasMfaKeys = Boolean(config.MFA_ENCRYPTION_KEYS || config.MFA_ENCRYPTION_ACTIVE_KEY_ID);
+    if (config.NODE_ENV !== 'test' || hasMfaKeys) {
+      try {
+        parseMfaEncryptionKeyring(config.MFA_ENCRYPTION_KEYS, config.MFA_ENCRYPTION_ACTIVE_KEY_ID);
+      } catch (error) {
+        context.addIssue({
+          code: 'custom',
+          path: [
+            error.message.startsWith('MFA_ENCRYPTION_ACTIVE_KEY_ID')
+              ? 'MFA_ENCRYPTION_ACTIVE_KEY_ID'
+              : 'MFA_ENCRYPTION_KEYS',
+          ],
+          message: error.message,
+        });
+      }
+    }
     for (const key of ['JWT_ACCESS_SECRET', 'CSRF_SECRET']) {
       const secret = config[key];
       if (secret && Buffer.byteLength(secret, 'utf8') < 32) {
@@ -78,6 +99,16 @@ if (!parsed.success) {
 }
 
 const runtimeConfig = parsed.data;
+if (runtimeConfig.NODE_ENV === 'test' && !runtimeConfig.MFA_ENCRYPTION_KEYS) {
+  runtimeConfig.MFA_ENCRYPTION_ACTIVE_KEY_ID = 'test-ephemeral';
+  runtimeConfig.MFA_ENCRYPTION_KEYRING = new Map([['test-ephemeral', randomBytes(32)]]);
+} else {
+  runtimeConfig.MFA_ENCRYPTION_KEYRING = parseMfaEncryptionKeyring(
+    runtimeConfig.MFA_ENCRYPTION_KEYS,
+    runtimeConfig.MFA_ENCRYPTION_ACTIVE_KEY_ID,
+  );
+}
+delete runtimeConfig.MFA_ENCRYPTION_KEYS;
 if (runtimeConfig.NODE_ENV === 'test') {
   runtimeConfig.JWT_ACCESS_SECRET ??= 'test-only-access-secret-with-32-bytes-minimum';
   runtimeConfig.CSRF_SECRET ??= 'test-only-csrf-secret-with-32-bytes-minimum';

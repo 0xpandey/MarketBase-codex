@@ -6,10 +6,26 @@ export function createUserRepository(model = User) {
       return model.exists({ role: 'Admin' });
     },
     async findByEmailForAuthentication(normalizedEmail) {
-      return model.findOne({ normalizedEmail }).select('+passwordHash');
+      return model
+        .findOne({ normalizedEmail })
+        .select(
+          '+passwordHash +mfa.secret +mfa.pendingSecret +mfa.verifiedAt +mfa.lastTotpTimeStep +mfa.recoveryCodeHashes',
+        );
     },
     async findById(userId, session) {
       const query = model.findById(userId);
+      if (session) query.session(session);
+      return query;
+    },
+    async findByIdForAuthentication(userId) {
+      return model.findById(userId).select('+mfa.secret +mfa.verifiedAt');
+    },
+    async findByIdForMfa(userId, session) {
+      const query = model
+        .findById(userId)
+        .select(
+          '+passwordHash +mfa.secret +mfa.pendingSecret +mfa.verifiedAt +mfa.lastTotpTimeStep +mfa.recoveryCodeHashes',
+        );
       if (session) query.session(session);
       return query;
     },
@@ -35,6 +51,121 @@ export function createUserRepository(model = User) {
         { _id: userId, status: 'active' },
         { $set: { passwordHash } },
         session ? { session, runValidators: true } : { runValidators: true },
+      );
+      return result.modifiedCount;
+    },
+    async storePendingMfaSecret(userId, encryptedSecret, session) {
+      const updated = await model.findOneAndUpdate(
+        {
+          _id: userId,
+          status: 'active',
+          'mfa.verifiedAt': null,
+          $or: [
+            { role: 'Admin', 'mfa.status': 'required' },
+            { role: { $ne: 'Admin' }, 'mfa.status': 'notEnabled' },
+          ],
+        },
+        { $set: { 'mfa.pendingSecret': encryptedSecret } },
+        { returnDocument: 'after', runValidators: true, session },
+      );
+      return updated;
+    },
+    async completeMfaEnrollment({
+      userId,
+      pendingCiphertext,
+      encryptedSecret,
+      timeStep,
+      recoveryCodeHashes,
+      now,
+      session,
+    }) {
+      const updated = await model.findOneAndUpdate(
+        {
+          _id: userId,
+          status: 'active',
+          'mfa.pendingSecret.ciphertext': pendingCiphertext,
+          'mfa.verifiedAt': null,
+          $or: [
+            { role: 'Admin', 'mfa.status': 'required' },
+            { role: { $ne: 'Admin' }, 'mfa.status': 'notEnabled' },
+          ],
+        },
+        {
+          $set: {
+            'mfa.status': 'enrolled',
+            'mfa.secret': encryptedSecret,
+            'mfa.verifiedAt': now,
+            'mfa.lastTotpTimeStep': timeStep,
+            'mfa.recoveryCodeHashes': recoveryCodeHashes,
+          },
+          $unset: { 'mfa.pendingSecret': 1 },
+        },
+        { returnDocument: 'after', runValidators: true, session },
+      );
+      return updated;
+    },
+    async consumeTotpTimeStep({ userId, timeStep, session }) {
+      const result = await model.updateOne(
+        {
+          _id: userId,
+          status: 'active',
+          'mfa.status': 'enrolled',
+          'mfa.verifiedAt': { $ne: null },
+          'mfa.secret.ciphertext': { $exists: true },
+          $or: [{ 'mfa.lastTotpTimeStep': null }, { 'mfa.lastTotpTimeStep': { $lt: timeStep } }],
+        },
+        { $set: { 'mfa.lastTotpTimeStep': timeStep } },
+        session ? { session } : {},
+      );
+      return result.modifiedCount;
+    },
+    async consumeRecoveryCode({ userId, codeHash, session }) {
+      const result = await model.updateOne(
+        {
+          _id: userId,
+          status: 'active',
+          'mfa.status': 'enrolled',
+          'mfa.verifiedAt': { $ne: null },
+          'mfa.recoveryCodeHashes': codeHash,
+        },
+        { $pull: { 'mfa.recoveryCodeHashes': codeHash } },
+        session ? { session } : {},
+      );
+      return result.modifiedCount;
+    },
+    async replaceRecoveryCodeHashes(userId, recoveryCodeHashes, session) {
+      const result = await model.updateOne(
+        {
+          _id: userId,
+          status: 'active',
+          'mfa.status': 'enrolled',
+          'mfa.verifiedAt': { $ne: null },
+        },
+        { $set: { 'mfa.recoveryCodeHashes': recoveryCodeHashes } },
+        session ? { session } : {},
+      );
+      return result.modifiedCount;
+    },
+    async disableEmployeeMfa(userId, session) {
+      const result = await model.updateOne(
+        {
+          _id: userId,
+          role: { $ne: 'Admin' },
+          status: 'active',
+          'mfa.status': 'enrolled',
+          'mfa.verifiedAt': { $ne: null },
+        },
+        {
+          $set: { 'mfa.status': 'notEnabled' },
+          $unset: {
+            'mfa.secret': 1,
+            'mfa.pendingSecret': 1,
+            'mfa.verifiedAt': 1,
+            'mfa.lastTotpTimeStep': 1,
+            'mfa.recoveryCodeHashes': 1,
+          },
+        },
+        session ? { session } : {},
       );
       return result.modifiedCount;
     },

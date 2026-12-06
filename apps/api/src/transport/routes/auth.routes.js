@@ -59,7 +59,16 @@ export function createAuthRouter({ authRuntime, config }) {
     try {
       const result = await auth.login({ email: identifier, password: request.body?.password });
       ticket.release();
-      rateLimiter.clearIdentifier(identifier);
+      if (result.mfaRequired) {
+        return sendJson(response, 200, {
+          data: {
+            mfaRequired: true,
+            challengeToken: result.challengeToken,
+            purpose: result.purpose,
+            expiresAt: result.expiresAt,
+          },
+        });
+      }
       setAuthCookies(response, result, config);
       return sendJson(response, 200, {
         data: { accessToken: result.accessToken, user: result.user },

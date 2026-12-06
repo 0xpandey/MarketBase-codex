@@ -4,6 +4,7 @@ import { envSchema } from './env.js';
 describe('API environment validation', () => {
   it('applies the documented local defaults', () => {
     const result = envSchema.safeParse({
+      NODE_ENV: 'test',
       JWT_ACCESS_SECRET: 'test-access-secret-with-at-least-32-bytes',
       CSRF_SECRET: 'test-csrf-secret-with-at-least-32-bytes',
     });
@@ -15,6 +16,7 @@ describe('API environment validation', () => {
 
   it('rejects invalid ports and log levels with field details', () => {
     const result = envSchema.safeParse({
+      NODE_ENV: 'test',
       API_PORT: '70000',
       LOG_LEVEL: 'verbose',
       JWT_ACCESS_SECRET: 'test-access-secret-with-at-least-32-bytes',
@@ -26,6 +28,7 @@ describe('API environment validation', () => {
 
   it('allows operators to configure both login failure thresholds', () => {
     const result = envSchema.safeParse({
+      NODE_ENV: 'test',
       LOGIN_MAX_FAILURES_PER_EMAIL: '20',
       LOGIN_MAX_FAILURES_PER_IP: '40',
     });
@@ -46,5 +49,23 @@ describe('API environment validation', () => {
       CORS_ALLOWED_ORIGINS: '*',
     });
     expect(invalidOrigin.success).toBe(false);
+  });
+
+  it('requires a complete MFA keyring outside tests and validates key lengths and active IDs', () => {
+    expect(envSchema.safeParse({ NODE_ENV: 'development' }).success).toBe(false);
+    const key = Buffer.alloc(32, 7).toString('base64url');
+    const valid = envSchema.safeParse({
+      NODE_ENV: 'development',
+      MFA_ENCRYPTION_KEYS: JSON.stringify({ 'mfa-key-1': key }),
+      MFA_ENCRYPTION_ACTIVE_KEY_ID: 'mfa-key-1',
+    });
+    expect(valid.success).toBe(true);
+    expect(
+      envSchema.safeParse({
+        NODE_ENV: 'development',
+        MFA_ENCRYPTION_KEYS: JSON.stringify({ 'mfa-key-1': 'invalid' }),
+        MFA_ENCRYPTION_ACTIVE_KEY_ID: 'missing',
+      }).success,
+    ).toBe(false);
   });
 });
