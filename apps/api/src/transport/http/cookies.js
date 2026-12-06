@@ -21,6 +21,15 @@ function cookieOptions(config) {
   };
 }
 
+export function setCsrfCookie(response, csrfToken, config) {
+  const options = cookieOptions(config);
+  const secure = options.secure ? '; Secure' : '';
+  response.append(
+    'Set-Cookie',
+    `${CSRF_COOKIE_NAME}=${csrfToken}; Path=${options.path}; Max-Age=604800; SameSite=${options.sameSite}${secure}`,
+  );
+}
+
 export function setAuthCookies(response, { refreshToken, csrfToken }, config) {
   const options = cookieOptions(config);
   const secure = options.secure ? '; Secure' : '';
@@ -28,10 +37,7 @@ export function setAuthCookies(response, { refreshToken, csrfToken }, config) {
     'Set-Cookie',
     `${REFRESH_COOKIE_NAME}=${refreshToken}; Path=${options.path}; Max-Age=604800; HttpOnly; SameSite=${options.sameSite}${secure}`,
   );
-  response.append(
-    'Set-Cookie',
-    `${CSRF_COOKIE_NAME}=${csrfToken}; Path=${options.path}; Max-Age=604800; SameSite=${options.sameSite}${secure}`,
-  );
+  setCsrfCookie(response, csrfToken, config);
 }
 
 export function clearAuthCookies(response, config) {

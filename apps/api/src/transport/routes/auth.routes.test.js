@@ -5,6 +5,7 @@ import { registerMiddleware } from '../../app/registerMiddleware.js';
 import { registerRoutes } from '../../app/registerRoutes.js';
 import { createAccessTokenMiddleware } from '../http/middleware/accessToken.js';
 import { createPublicCredentialRateLimiter } from '../../modules/identity/application/publicCredentialRateLimiter.js';
+import { createCredentialService } from '../../modules/identity/infrastructure/credential.service.js';
 
 const config = {
   NODE_ENV: 'development',
@@ -33,7 +34,11 @@ function runtime(overrides = {}) {
       }),
     },
     csrfTokens: {
-      verifyCsrfToken: vi.fn((cookieToken, headerToken) => cookieToken === headerToken),
+      createCsrfToken: vi.fn(() => 'new-signed-csrf-value'),
+      verifyCsrfToken: vi.fn(
+        (cookieToken, headerToken) =>
+          typeof cookieToken === 'string' && cookieToken === headerToken,
+      ),
     },
     rateLimiter: {
       consume: vi.fn(() => ({ allowed: true, release: vi.fn() })),
@@ -64,6 +69,135 @@ function createTestApp(authRuntime = runtime(), appConfig = config) {
 }
 
 describe('authentication HTTP routes', () => {
+  it('bootstraps a signed CSRF token and matching cookie without creating a session', async () => {
+    const credentials = createCredentialService('a'.repeat(32));
+    const authRuntime = runtime({
+      csrfTokens: {
+        createCsrfToken: vi.fn(() => credentials.createCsrfToken()),
+        verifyCsrfToken: credentials.verifyCsrfToken,
+      },
+    });
+    const { app } = createTestApp(authRuntime);
+    const response = await request(app)
+      .get('/api/v1/auth/csrf')
+      .set('Origin', 'http://localhost:5173');
+
+    expect(response.status).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+    expect(response.headers['access-control-allow-credentials']).toBe('true');
+    expect(response.body.data.csrfToken).toEqual(expect.any(String));
+    expect(
+      credentials.verifyCsrfToken(response.body.data.csrfToken, response.body.data.csrfToken),
+    ).toBe(true);
+    expect(response.headers['set-cookie']).toHaveLength(1);
+    expect(response.headers['set-cookie'][0]).toContain(
+      `marketpulse_csrf=${response.body.data.csrfToken}`,
+    );
+    expect(response.headers['set-cookie'][0]).toContain('Path=/api/v1/auth');
+    expect(response.headers['set-cookie'][0]).toContain('Max-Age=604800');
+    expect(response.headers['set-cookie'][0]).toContain('SameSite=Lax');
+    expect(response.headers['set-cookie'][0]).not.toContain('HttpOnly');
+    expect(response.headers['set-cookie'][0]).not.toContain('Secure');
+    expect(response.body.data).not.toHaveProperty('accessToken');
+    expect(response.body.data).not.toHaveProperty('refreshToken');
+    expect(authRuntime.auth.login).not.toHaveBeenCalled();
+    expect(authRuntime.auth.refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['malformed', 'not-a-token'],
+    ['invalid signature', `${'a'.repeat(43)}.${'b'.repeat(43)}`],
+  ])('replaces a %s CSRF cookie', async (_description, cookie) => {
+    const credentials = createCredentialService('b'.repeat(32));
+    const authRuntime = runtime({
+      csrfTokens: {
+        createCsrfToken: vi.fn(() => credentials.createCsrfToken()),
+        verifyCsrfToken: credentials.verifyCsrfToken,
+      },
+    });
+    const response = await request(createTestApp(authRuntime).app)
+      .get('/api/v1/auth/csrf')
+      .set('Cookie', `marketpulse_csrf=${cookie}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.csrfToken).not.toBe(cookie);
+    expect(
+      credentials.verifyCsrfToken(response.body.data.csrfToken, response.body.data.csrfToken),
+    ).toBe(true);
+  });
+
+  it('reuses a valid CSRF cookie and keeps concurrent bootstraps on that token', async () => {
+    const credentials = createCredentialService('c'.repeat(32));
+    const token = credentials.createCsrfToken();
+    const authRuntime = runtime({
+      csrfTokens: {
+        createCsrfToken: vi.fn(() => credentials.createCsrfToken()),
+        verifyCsrfToken: credentials.verifyCsrfToken,
+      },
+    });
+    const app = createTestApp(authRuntime).app;
+    const headers = { Cookie: `marketpulse_csrf=${token}` };
+    const [first, second] = await Promise.all([
+      request(app).get('/api/v1/auth/csrf').set(headers),
+      request(app).get('/api/v1/auth/csrf').set(headers),
+    ]);
+
+    expect(first.body.data.csrfToken).toBe(token);
+    expect(second.body.data.csrfToken).toBe(token);
+    expect(first.headers['set-cookie'][0]).toContain(`marketpulse_csrf=${token}`);
+    expect(second.headers['set-cookie'][0]).toContain(`marketpulse_csrf=${token}`);
+    expect(authRuntime.csrfTokens.createCsrfToken).not.toHaveBeenCalled();
+  });
+
+  it('requires frontend Web Locks coordination for concurrent first-time bootstraps', async () => {
+    const credentials = createCredentialService('d'.repeat(32));
+    const authRuntime = runtime({
+      csrfTokens: {
+        createCsrfToken: vi.fn(() => credentials.createCsrfToken()),
+        verifyCsrfToken: credentials.verifyCsrfToken,
+      },
+    });
+    const app = createTestApp(authRuntime).app;
+    const [first, second] = await Promise.all([
+      request(app).get('/api/v1/auth/csrf'),
+      request(app).get('/api/v1/auth/csrf'),
+    ]);
+
+    expect(first.body.data.csrfToken).not.toBe(second.body.data.csrfToken);
+    expect(authRuntime.csrfTokens.createCsrfToken).toHaveBeenCalledTimes(2);
+  });
+
+  it('replaces an expired browser cookie when it is no longer sent', async () => {
+    const authRuntime = runtime();
+    const response = await request(createTestApp(authRuntime).app).get('/api/v1/auth/csrf');
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.csrfToken).toBe('new-signed-csrf-value');
+    expect(authRuntime.csrfTokens.createCsrfToken).toHaveBeenCalledOnce();
+  });
+
+  it('keeps bootstrap inside strict credentialed CORS and sends production cookie attributes', async () => {
+    const productionConfig = {
+      ...config,
+      NODE_ENV: 'production',
+      CORS_ALLOWED_ORIGINS: 'https://marketpulse.example',
+    };
+    const app = createTestApp(runtime(), productionConfig).app;
+    const allowed = await request(app)
+      .get('/api/v1/auth/csrf')
+      .set('Origin', 'https://marketpulse.example');
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers['set-cookie'][0]).toContain('Secure');
+    expect(allowed.headers['set-cookie'][0]).toContain('SameSite=Lax');
+
+    const denied = await request(app)
+      .get('/api/v1/auth/csrf')
+      .set('Origin', 'https://attacker.example');
+    expect(denied.status).toBe(403);
+    expect(denied.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
   it('returns access token in JSON and refresh token only in HttpOnly cookie', async () => {
     const { app, authRuntime } = createTestApp();
     const response = await request(app)

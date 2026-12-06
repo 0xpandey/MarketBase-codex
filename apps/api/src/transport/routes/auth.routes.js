@@ -11,6 +11,7 @@ import {
   clearAuthCookies,
   readCookie,
   setAuthCookies,
+  setCsrfCookie,
 } from '../http/cookies.js';
 
 function invalidCredentials(response) {
@@ -34,6 +35,15 @@ export function createAuthRouter({ authRuntime, config }) {
   router.use((_request, response, next) => {
     response.setHeader('Cache-Control', 'no-store');
     return next();
+  });
+
+  router.get('/csrf', (request, response) => {
+    const existingToken = readCookie(request, CSRF_COOKIE_NAME);
+    const csrfToken = authRuntime.csrfTokens.verifyCsrfToken(existingToken, existingToken)
+      ? existingToken
+      : authRuntime.csrfTokens.createCsrfToken();
+    setCsrfCookie(response, csrfToken, config);
+    return sendJson(response, 200, { data: { csrfToken } });
   });
 
   function requireCsrfWhenCookieAuthenticated(request, response, next) {
