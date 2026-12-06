@@ -48,13 +48,24 @@ export function createAuthRefreshCoordinator({
     channel = undefined;
   }
 
+  async function withLock(callback) {
+    if (typeof callback !== 'function') {
+      throw new TypeError('A lock callback is required.');
+    }
+    return locks.request(LOCK_NAME, async (lock) => {
+      if (!lock) throw new WebLocksUnavailableError();
+      return callback();
+    });
+  }
+
   return Object.freeze({
+    withLock,
+
     async refreshIfNeeded({ verifySession, refreshSession }) {
       if (typeof verifySession !== 'function' || typeof refreshSession !== 'function') {
         throw new TypeError('Session verification and refresh callbacks are required.');
       }
-      return locks.request(LOCK_NAME, async (lock) => {
-        if (!lock) throw new WebLocksUnavailableError();
+      return withLock(async () => {
         const session = await verifySession();
         if (session) return Object.freeze({ refreshed: false, session });
         const refreshedSession = await refreshSession();

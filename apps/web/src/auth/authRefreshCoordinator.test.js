@@ -72,6 +72,38 @@ describe('auth refresh coordinator', () => {
     expect(channel.close).toHaveBeenCalledOnce();
   });
 
+  it('runs CSRF bootstrap work and refresh through the same named Web Lock', async () => {
+    const locks = createSerialLocks();
+    const coordinator = createAuthRefreshCoordinator({
+      navigatorObject: { locks },
+      broadcastChannelFactory: () => null,
+    });
+    const bootstrap = vi.fn(async () => 'signed-csrf-token');
+    const refresh = vi.fn(async () => 'rotated-access-token');
+
+    await coordinator.withLock(async () => {
+      await bootstrap();
+      await refresh();
+    });
+    await coordinator.refreshIfNeeded({
+      verifySession: async () => null,
+      refreshSession: async () => 'restored-session',
+    });
+
+    expect(locks.request).toHaveBeenNthCalledWith(
+      1,
+      'marketpulse:auth-refresh',
+      expect.any(Function),
+    );
+    expect(locks.request).toHaveBeenNthCalledWith(
+      2,
+      'marketpulse:auth-refresh',
+      expect.any(Function),
+    );
+    expect(bootstrap).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
   it('keeps rejected refresh work inside the lock callback so the browser releases the lock', async () => {
     const locks = createSerialLocks();
     const coordinator = createAuthRefreshCoordinator({
