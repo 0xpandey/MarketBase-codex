@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { sendJson } from '../http/responses/sendJson.js';
 import { z } from 'zod';
 import { validateBody } from '../http/middleware/requestValidation.js';
+import { createAccessTokenMiddleware } from '../http/middleware/accessToken.js';
 
 const loginBody = z.object({ email: z.string(), password: z.string() }).strict();
 const emptyBody = z.object({}).strict();
@@ -32,6 +33,7 @@ export function createAuthRouter({ authRuntime, config }) {
   }
   const router = Router();
   const { auth, csrfTokens, rateLimiter } = authRuntime;
+  const authenticate = createAccessTokenMiddleware({ auth });
   router.use((_request, response, next) => {
     response.setHeader('Cache-Control', 'no-store');
     return next();
@@ -44,6 +46,16 @@ export function createAuthRouter({ authRuntime, config }) {
       : authRuntime.csrfTokens.createCsrfToken();
     setCsrfCookie(response, csrfToken, config);
     return sendJson(response, 200, { data: { csrfToken } });
+  });
+
+  router.get('/me', authenticate, async (request, response, next) => {
+    try {
+      const user = await auth.getCurrentUser(request.auth);
+      return sendJson(response, 200, { data: { user } });
+    } catch (error) {
+      if (error?.name === 'AuthenticationFailedError') return invalidCredentials(response);
+      return next(error);
+    }
   });
 
   function requireCsrfWhenCookieAuthenticated(request, response, next) {

@@ -54,6 +54,7 @@ function harness({
   const auth = createAuthenticationService({
     users: {
       findByEmailForAuthentication: vi.fn().mockResolvedValue(account),
+      findByIdForAuthentication: vi.fn().mockResolvedValue(account),
       findById: vi.fn().mockResolvedValue(account),
       ...users,
     },
@@ -200,5 +201,61 @@ describe('Identity authentication application service', () => {
     await expect(auth.authenticateAccessToken('signed-access-token')).rejects.toMatchObject({
       name: 'AuthenticationFailedError',
     });
+  });
+
+  it('returns only normalized authoritative identity fields without changing session state', async () => {
+    const currentUser = {
+      _id: '65f000000000000000000001',
+      email: ' Current.User@Example.com ',
+      role: 'Sales Manager',
+      status: 'active',
+      passwordHash: 'must-not-be-returned',
+      mfa: {
+        status: 'enrolled',
+        verifiedAt: new Date(1_700_000_000_000),
+        secret: {
+          ciphertext: 'synthetic-ciphertext',
+          nonce: 'synthetic-nonce',
+          authTag: 'synthetic-tag',
+          keyId: 'synthetic-key-id',
+        },
+        recoveryCodeHashes: ['must-not-be-returned'],
+      },
+    };
+    const { auth, sessions } = harness({
+      user: currentUser,
+      users: { findByIdForAuthentication: vi.fn().mockResolvedValue(currentUser) },
+    });
+
+    await expect(
+      auth.getCurrentUser({
+        userId: currentUser._id,
+        sessionId: '65f000000000000000000002',
+        role: currentUser.role,
+      }),
+    ).resolves.toEqual({
+      id: currentUser._id,
+      email: 'current.user@example.com',
+      role: 'Sales Manager',
+    });
+    expect(sessions.create).not.toHaveBeenCalled();
+    expect(sessions.rotate).not.toHaveBeenCalled();
+    expect(sessions.revokeSession).not.toHaveBeenCalled();
+    expect(sessions.revokeCurrentToken).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['deactivated account', { status: 'deactivated' }],
+    ['changed role', { role: 'Marketing Manager' }],
+    ['Admin without verified MFA', { role: 'Admin', mfa: { status: 'required' } }],
+  ])('rejects a current identity for a %s', async (_description, user) => {
+    const { auth } = harness({ user });
+    await expect(
+      auth.getCurrentUser({
+        userId: '65f000000000000000000001',
+        sessionId: '65f000000000000000000002',
+        role: 'Sales Representative',
+      }),
+    ).rejects.toMatchObject({ name: 'AuthenticationFailedError' });
   });
 });

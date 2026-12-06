@@ -32,6 +32,11 @@ function runtime(overrides = {}) {
         sessionId: 'session-id',
         role: 'Sales Representative',
       }),
+      getCurrentUser: vi.fn().mockResolvedValue({
+        id: 'user-id',
+        email: 'rep@example.com',
+        role: 'Sales Representative',
+      }),
     },
     csrfTokens: {
       createCsrfToken: vi.fn(() => 'new-signed-csrf-value'),
@@ -69,6 +74,76 @@ function createTestApp(authRuntime = runtime(), appConfig = config) {
 }
 
 describe('authentication HTTP routes', () => {
+  it.each(['Admin', 'Sales Manager', 'Sales Representative', 'Marketing Manager'])(
+    'returns the authenticated %s identity from the identity service',
+    async (role) => {
+      const authRuntime = runtime({
+        auth: {
+          ...runtime().auth,
+          authenticateAccessToken: vi.fn().mockResolvedValue({
+            userId: 'user-id',
+            sessionId: 'session-id',
+            role,
+          }),
+          getCurrentUser: vi.fn().mockResolvedValue({
+            id: 'user-id',
+            email: 'current@example.com',
+            role,
+          }),
+        },
+      });
+      const response = await request(createTestApp(authRuntime).app)
+        .get('/api/v1/auth/me')
+        .set('Authorization', 'Bearer valid-access-token');
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({
+        data: { user: { id: 'user-id', email: 'current@example.com', role } },
+      });
+      expect(authRuntime.auth.authenticateAccessToken).toHaveBeenCalledWith('valid-access-token');
+      expect(authRuntime.auth.getCurrentUser).toHaveBeenCalledWith({
+        userId: 'user-id',
+        sessionId: 'session-id',
+        role,
+      });
+    },
+  );
+
+  it('requires a valid access token and rejects restricted or inactive sessions', async () => {
+    const missingRuntime = runtime();
+    const missing = await request(createTestApp(missingRuntime).app).get('/api/v1/auth/me');
+    expect(missing.status).toBe(401);
+    expect(missingRuntime.auth.getCurrentUser).not.toHaveBeenCalled();
+
+    for (const reason of ['invalid', 'expired', 'revoked', 'deactivated', 'MFA challenge']) {
+      const authRuntime = runtime({
+        auth: {
+          ...runtime().auth,
+          authenticateAccessToken: vi.fn().mockRejectedValue({
+            name: 'AuthenticationFailedError',
+            reason,
+          }),
+        },
+      });
+      const response = await request(createTestApp(authRuntime).app)
+        .get('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${reason.replaceAll(' ', '-')}`);
+      expect(response.status, reason).toBe(401);
+      expect(authRuntime.auth.getCurrentUser).not.toHaveBeenCalled();
+    }
+  });
+
+  it('returns only approved identity fields and marks the response no-store', async () => {
+    const { app } = createTestApp();
+    const response = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', 'Bearer valid-access-token');
+
+    expect(response.status).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(Object.keys(response.body.data.user).sort()).toEqual(['email', 'id', 'role']);
+  });
+
   it('bootstraps a signed CSRF token and matching cookie without creating a session', async () => {
     const credentials = createCredentialService('a'.repeat(32));
     const authRuntime = runtime({

@@ -215,6 +215,20 @@ export function createAuthenticationService({
       return Object.freeze(identity);
     },
 
+    async getCurrentUser(identity) {
+      const user = users.findByIdForAuthentication
+        ? await users.findByIdForAuthentication(identity?.userId)
+        : await users.findById(identity?.userId);
+      if (!canAuthenticate(user) || user.role !== identity?.role) {
+        throw new AuthenticationFailedError();
+      }
+      return Object.freeze({
+        id: String(user._id ?? user.id),
+        email: normalizeEmail(user.email),
+        role: user.role,
+      });
+    },
+
     async completeMfaLogin({ challengeToken, code, ip }) {
       if (!mfa) throw new AuthenticationFailedError();
       const user = await mfa.verifyLoginChallenge({ challengeToken, code, ip });
