@@ -65,6 +65,15 @@ export function inspectModuleImport(fromPath, toPath, specifier = '') {
   ) {
     return null;
   }
+  if (
+    source?.layer === 'public' &&
+    source.name === 'companies' &&
+    target?.name === 'companies' &&
+    target.layer === 'infrastructure' &&
+    target.normalized.endsWith('/companies/infrastructure/runtime.js')
+  ) {
+    return null;
+  }
   if (!source || source.name !== target.name) return null;
 
   const allowedLayers = {

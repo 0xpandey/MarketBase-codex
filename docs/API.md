@@ -2,7 +2,7 @@
 
 ## 1. Status and API overview
 
-This document defines a proposed REST contract for future implementation. The repository contains no API routes, controllers, middleware, OpenAPI file, or application code; none of the paths, payloads, examples, or controls below should be read as implemented.
+This document records the API contract and distinguishes implemented behavior from proposed or deferred behavior. Authentication endpoints and the Companies foundation are implemented in this checkout; the remaining designs below are proposals, not claims of implementation.
 
 The approved API boundary is a JavaScript Node.js/Express backend exposing a versioned REST API under `/api/v1`, documented with OpenAPI 3.0 / Swagger. The React/Vite client communicates with it using HTTP and Axios; authenticated realtime notification delivery uses Socket.IO as described in Section 10. The API runs inside the single-deployment Modular Monolith, not as a separate service per module.
 
@@ -92,7 +92,42 @@ Error response:
 
 Validation `details` may identify field paths and safe messages, but must not echo secrets or sensitive submitted data. Exact envelope fields, code catalog, localization, and request ID header are OPEN.
 
-## 3. Authentication and session lifecycle
+## 3. Implemented Companies API (Task 07A)
+
+These three routes are implemented under `/api/v1/companies`. They require `Authorization: Bearer <access-token>` and return JSON. Responses use `{ data: ... }`; errors use `{ error: { code, message } }`. Request IDs are also returned in `X-Request-Id`. Unknown fields are rejected.
+
+### `POST /api/v1/companies`
+
+Creates a company. Admin and Sales Manager must provide `assignedRepId`; Sales Representatives are assigned to themselves and may not supply it. The assigned user must be active and have role `Sales Representative`. Marketing Managers receive `403 FORBIDDEN`.
+
+Request fields: `name` (required, 1–200 chars), `website` (optional, max 2048 chars), `industry` (optional, max 100), `location` (optional object with `country`, `state`, `city`, each max 100), `status` (`Prospect` | `Customer` | `Inactive`, default `Prospect`), `size` (`Small` | `Medium` | `Large`), and `assignedRepId` (ObjectId string when permitted). Client fields such as `_id`, `createdById`, timestamps, and normalized keys are rejected.
+
+Success (`201`): `{ "data": { "company": { "_id": "<id>", "name": "Example Co", "website": "https://example.com", "status": "Prospect", "assignedRepId": "<id>", "createdById": "<id>", "createdAt": "<utc>", "updatedAt": "<utc>" } } }` (optional fields are omitted when absent). Duplicate candidates return `409` with code `DUPLICATE_COMPANY_CANDIDATES` and `{ data: { candidates: [...] } }`; candidates contain only `_id`, name, website, industry, location, and status. No company is created. Invalid fields or invalid/inactive assignment return `400 INVALID_REQUEST`.
+
+### `GET /api/v1/companies`
+
+Lists companies. Query parameters: `page` (default 1), `limit` (default 20, maximum 100), `search` (1–100 chars), `status`, `size`, `industry`, `country`, `assignedRepId`, `sortBy` (`name` | `createdAt` | `status` | `size` | `industry`, default `createdAt`), and `sortOrder` (`asc` | `desc`, default `desc`). Page is bounded to 1,000,000. Search uses a literal, escaped substring against normalized company name or normalized domain. Sorting adds `_id` in the same direction as a deterministic tie-breaker. Invalid values and unknown query fields return `400 INVALID_REQUEST`. `assignedRepId` filtering is available only to Admin and Sales Manager.
+
+Success (`200`): `{ "data": { "companies": [...] }, "meta": { "pagination": { "page": 1, "limit": 20, "total": 0, "totalPages": 0 } } }`. Authorization scope is applied before listing and counting.
+
+### `GET /api/v1/companies/{companyId}`
+
+Reads one company by a 24-character ObjectId. Invalid IDs return `400 INVALID_REQUEST`; missing or out-of-scope records return the same safe `404 NOT_FOUND` response. A Marketing Manager receives company profile fields but no `assignedRepId` or `createdById`.
+
+### Roles, normalization, and duplicate policy
+
+| Role | List/read scope | Create | Assignment |
+|---|---|---|---|
+| Admin | All companies | Yes | Any active Sales Representative |
+| Sales Manager | All sales companies | Yes | Any active Sales Representative |
+| Sales Representative | Companies assigned to own user ID | Yes | Automatically self |
+| Marketing Manager | Company profile fields | No | No ownership fields in response |
+
+Names use Unicode NFKC, trim, collapse internal whitespace, and lowercase; punctuation is preserved. Website values accept HTTP/HTTPS URLs with or without a scheme, preserve a cleaned URL separately, and derive a lowercase IDN-to-ASCII domain key without a leading `www.` or trailing DNS dot. Domain matching takes precedence over exact normalized-name matching. Duplicate checks include all companies in the caller's authorized company scope (there is no archive field in this task); Sales Representatives are scoped to their own assigned records to avoid disclosing inaccessible company existence. Checks return safe candidates for human review and never merge or overwrite. The check is application-level and is not a database-enforced concurrency guarantee; there are no unique name/domain indexes.
+
+Implemented Company operations are create, list, and detail only. Update, reassignment, archive/reactivation, deletion, merge, contacts, and all other Company workflows remain unimplemented.
+
+## 4. Authentication and session lifecycle
 
 Authentication is Admin-provisioned; public self-registration is not available. Passwords are stored only as bcrypt hashes. Access tokens are short-lived JWTs; refresh credentials rotate, are bound to revocable server-side sessions, and are protected against replay. Reuse detection revokes the affected token family/session and emits a security event. Multiple-device sessions are supported. Token lifetimes, inactivity rules, password reset expiry, and detailed payloads remain OPEN.
 
@@ -184,13 +219,13 @@ The proposed authentication/session endpoints and access expectations are listed
 
 | Method | Proposed path | Purpose | Role/access expectation | Priority / schema status |
 |---|---|---|---|---|
-| `GET` | `/api/v1/companies` | List/search/filter accessible companies. | Admin organization-wide; Sales roles by authorized record scope; Marketing Manager for relevant company read/targeting scope. | P0; pagination/filter schema OPEN |
-| `POST` | `/api/v1/companies` | Create company and flag likely duplicates for human review. | Authorized company-management roles; exact create matrix OPEN. | P0; fields OPEN; duplicate rules fixed by architecture |
-| `GET` | `/api/v1/companies/{companyId}` | Read company and permitted summary. | Role plus company record access. | P0; projection OPEN |
-| `PATCH` | `/api/v1/companies/{companyId}` | Update permitted company fields. | Role plus company access; module validates status/size and invariants. | P0; fields OPEN |
-| `POST` | `/api/v1/companies/{companyId}/reassignments` | Reassign company and record actor/time/reason/owner history. | Authorized Sales Manager/Admin according to approved policy; exact matrix OPEN. | P0; payload OPEN; existing Leads unchanged |
-| `POST` | `/api/v1/companies/{companyId}/archive` | Archive company without erasing dependencies/history. | Authorized company-management roles; exact matrix OPEN. | P0; response OPEN |
-| `POST` | `/api/v1/companies/{companyId}/reactivation` | Reactivate archived company. | Authorized company-management roles; exact matrix OPEN. | P0; response OPEN |
+| `GET` | `/api/v1/companies` | List/search/filter accessible companies. | Admin and Sales Manager all; Sales Representative assigned records; Marketing Manager profile fields without ownership metadata. | **Implemented (Task 07A)**; page pagination and query schema in Section 3 |
+| `POST` | `/api/v1/companies` | Create company and return duplicate candidates for human review. | Admin, Sales Manager, Sales Representative; Marketing Manager denied. | **Implemented (Task 07A)**; fields, assignment rules, and conflict response in Section 3 |
+| `GET` | `/api/v1/companies/{companyId}` | Read company profile under record scope. | Admin/Sales Manager all; Sales Representative assigned records; Marketing Manager profile projection. | **Implemented (Task 07A)** |
+| `PATCH` | `/api/v1/companies/{companyId}` | Update permitted company fields. | Not implemented; authorization and fields remain for a later task. | Unimplemented |
+| `POST` | `/api/v1/companies/{companyId}/reassignments` | Reassign company and record actor/time/reason/owner history. | Not implemented; existing Leads must remain unchanged when later implemented. | Unimplemented |
+| `POST` | `/api/v1/companies/{companyId}/archive` | Archive company without erasing dependencies/history. | Not implemented. | Unimplemented |
+| `POST` | `/api/v1/companies/{companyId}/reactivation` | Reactivate archived company. | Not implemented. | Unimplemented |
 
 Company merge is P1 and omitted from this P0 inventory.
 

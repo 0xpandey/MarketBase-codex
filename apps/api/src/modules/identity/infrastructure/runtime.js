@@ -1,5 +1,6 @@
 import { createAuthenticationService } from '../application/authentication.js';
 import { createEmployeeCredentialsService } from '../application/employeeCredentials.js';
+import { createEmployeeDirectory } from '../application/employeeDirectory.js';
 import { createMfaService } from '../application/mfa.js';
 import { DEFAULT_LOGIN_RATE_LIMITS } from '../../../shared/loginRateLimits.js';
 import { createLoginRateLimiter } from '../application/loginRateLimiter.js';
@@ -118,6 +119,7 @@ export function createIdentityRuntime({ config, logger, clock = () => Date.now()
     auth,
     mfa,
     employeeCredentials,
+    employeeDirectory: createEmployeeDirectory({ users: userRepository }),
     rateLimiter,
     publicCredentialRateLimiter,
     csrfTokens: Object.freeze({

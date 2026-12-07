@@ -17,6 +17,11 @@ export function createUserRepository(model = User) {
       if (session) query.session(session);
       return query;
     },
+    async isActiveSalesRepresentative(userId) {
+      return Boolean(
+        await model.exists({ _id: userId, role: 'Sales Representative', status: 'active' }),
+      );
+    },
     async findByIdForAuthentication(userId) {
       return model.findById(userId).select('+mfa.secret +mfa.verifiedAt');
     },
