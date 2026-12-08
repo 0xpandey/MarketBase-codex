@@ -22,6 +22,7 @@ const companySchema = new Schema(
     },
     assignedRepId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     createdById: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    revision: { type: Number, required: true, default: 1, min: 1, validate: Number.isInteger },
   },
   { timestamps: true, versionKey: false },
 );

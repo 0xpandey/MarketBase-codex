@@ -16,4 +16,4 @@ export {
   MfaRateLimitExceededError,
   MfaVerificationFailedError,
 } from './application/mfaErrors.js';
-export { createIdentityRuntime } from './infrastructure/runtime.js';
+export { createEmployeeDirectoryRuntime, createIdentityRuntime } from './infrastructure/runtime.js';

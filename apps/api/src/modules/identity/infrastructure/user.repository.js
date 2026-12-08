@@ -17,10 +17,17 @@ export function createUserRepository(model = User) {
       if (session) query.session(session);
       return query;
     },
-    async isActiveSalesRepresentative(userId) {
-      return Boolean(
-        await model.exists({ _id: userId, role: 'Sales Representative', status: 'active' }),
-      );
+    async isActiveSalesRepresentative(userId, session) {
+      const query = model.exists({ _id: userId, role: 'Sales Representative', status: 'active' });
+      if (session) query.session(session);
+      return Boolean(await query);
+    },
+    async findSafeProjections(userIds) {
+      const users = await model
+        .find({ _id: { $in: userIds } })
+        .select('_id role')
+        .lean();
+      return users.map(({ _id, role }) => ({ id: String(_id), role }));
     },
     async findByIdForAuthentication(userId) {
       return model.findById(userId).select('+mfa.secret +mfa.verifiedAt');

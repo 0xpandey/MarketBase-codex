@@ -1,7 +1,10 @@
 export function createEmployeeDirectory({ users }) {
   return Object.freeze({
-    async isActiveSalesRepresentative(userId) {
-      return users.isActiveSalesRepresentative(userId);
+    async isActiveSalesRepresentative(userId, session) {
+      return users.isActiveSalesRepresentative(userId, session);
+    },
+    async getSafeUserProjections(userIds) {
+      return users.findSafeProjections(userIds);
     },
   });
 }

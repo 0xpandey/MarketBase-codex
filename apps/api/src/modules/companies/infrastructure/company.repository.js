@@ -15,8 +15,66 @@ export function createCompanyRepository(model = Company) {
         .select('name website industry location status')
         .lean();
     },
-    async create(company) {
-      return model.create(company);
+    async create(company, session) {
+      const [created] = await model.create([company], session ? { session } : {});
+      return created;
+    },
+    async updateProfile({ companyId, scope, expectedRevision, changes, unset }) {
+      const update = { $set: changes, $inc: { revision: 1 } };
+      if (unset) update.$unset = unset;
+      return model.findOneAndUpdate(
+        { _id: companyId, ...scope, revision: expectedRevision },
+        update,
+        { returnDocument: 'after', runValidators: true },
+      );
+    },
+    async assign({ companyId, scope, expectedRevision, assignedRepId, session }) {
+      return model.findOneAndUpdate(
+        { _id: companyId, ...scope, revision: expectedRevision },
+        { $set: { assignedRepId }, $inc: { revision: 1 } },
+        { returnDocument: 'after', runValidators: true, session },
+      );
+    },
+    async findByIdInSession(companyId, scope, session) {
+      return model
+        .findOne({ _id: companyId, ...scope })
+        .session(session)
+        .lean();
+    },
+    async findForUpdate(companyId, scope) {
+      return model
+        .findOne({ _id: companyId, ...scope })
+        .select('+normalizedName +normalizedDomain')
+        .lean();
+    },
+    async setRevisionIfMissing(companyId) {
+      return model.updateOne(
+        { _id: companyId, revision: { $exists: false } },
+        { $set: { revision: 1 } },
+      );
+    },
+    async listForOwnershipBackfill({ afterId, limit }) {
+      const filter = afterId ? { _id: { $gt: afterId } } : {};
+      return model
+        .find(filter)
+        .sort({ _id: 1 })
+        .limit(limit)
+        .select('_id assignedRepId createdById createdAt revision')
+        .lean();
+    },
+    async findDuplicateCandidatesForEdit({ normalizedDomain, normalizedName, scope, excludeId }) {
+      const excludedScope = { ...scope, _id: { $ne: excludeId } };
+      if (normalizedDomain) {
+        const byDomain = await model
+          .find({ ...excludedScope, normalizedDomain })
+          .select('name website industry location status')
+          .lean();
+        if (byDomain.length) return byDomain;
+      }
+      return model
+        .find({ ...excludedScope, normalizedName })
+        .select('name website industry location status')
+        .lean();
     },
     async list({ filter, search, sort, skip, limit }) {
       const query = model

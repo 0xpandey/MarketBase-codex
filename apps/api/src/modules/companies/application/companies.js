@@ -8,7 +8,30 @@ export class DuplicateCompanyCandidatesError extends Error {
   }
 }
 
-export function createCompaniesService({ companies, employeeDirectory }) {
+export class CompanyVersionConflictError extends Error {
+  constructor() {
+    super('Company has changed. Refresh the record and try again.');
+    this.name = 'CompanyVersionConflictError';
+  }
+}
+
+export class CompanyAssignmentError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'CompanyAssignmentError';
+  }
+}
+
+function scopeFor(actor) {
+  return actor.role === 'Sales Representative' ? { assignedRepId: actor.userId } : {};
+}
+
+export function createCompaniesService({
+  companies,
+  ownershipEvents,
+  employeeDirectory,
+  withTransaction,
+}) {
   return Object.freeze({
     async create({ input, actor }) {
       const normalizedName = normalizeCompanyName(input.name);
@@ -29,19 +52,163 @@ export function createCompaniesService({ companies, employeeDirectory }) {
         scope,
       });
       if (candidates.length) throw new DuplicateCompanyCandidatesError(candidates);
-      const created = await companies.create({
-        name: input.name.normalize('NFKC').trim().replace(/\s+/gu, ' '),
-        normalizedName,
-        website,
-        normalizedDomain,
-        status: input.status ?? 'Prospect',
-        size: input.size,
-        industry: input.industry?.trim(),
-        location: input.location,
-        assignedRepId: repId,
-        createdById: actor.userId,
+      const created = await withTransaction(async (session) => {
+        const company = await companies.create(
+          {
+            name: input.name.normalize('NFKC').trim().replace(/\s+/gu, ' '),
+            normalizedName,
+            website,
+            normalizedDomain,
+            status: input.status ?? 'Prospect',
+            size: input.size,
+            industry: input.industry?.trim(),
+            location: input.location,
+            assignedRepId: repId,
+            createdById: actor.userId,
+          },
+          session,
+        );
+        await ownershipEvents.append(
+          {
+            companyId: company._id,
+            previousRepId: null,
+            newRepId: repId,
+            eventType: 'INITIAL_ASSIGNMENT',
+            performedById: actor.userId,
+            createdAt: company.createdAt,
+          },
+          session,
+        );
+        return company;
       });
       return created;
+    },
+    async update({ companyId, input, actor }) {
+      const scope = scopeFor(actor);
+      const changes = {};
+      let duplicateFieldsChanged = false;
+      if (Object.hasOwn(input, 'name')) {
+        changes.name = input.name.normalize('NFKC').trim().replace(/\s+/gu, ' ');
+        changes.normalizedName = normalizeCompanyName(input.name);
+        duplicateFieldsChanged = true;
+      }
+      if (Object.hasOwn(input, 'website')) {
+        const normalized = normalizeWebsite(input.website);
+        if (normalized.website === undefined) {
+          changes.$unset = { website: 1, normalizedDomain: 1 };
+        } else {
+          changes.website = normalized.website;
+          changes.normalizedDomain = normalized.domain;
+        }
+        duplicateFieldsChanged = true;
+      }
+      for (const key of ['industry', 'status', 'size'])
+        if (Object.hasOwn(input, key)) changes[key] = input[key];
+      if (input.location)
+        for (const key of ['country', 'state', 'city'])
+          if (Object.hasOwn(input.location, key)) changes[`location.${key}`] = input.location[key];
+
+      if (duplicateFieldsChanged) {
+        const current = await companies.findForUpdate(companyId, scope);
+        if (!current) return null;
+        const normalizedName = changes.normalizedName ?? current.normalizedName;
+        const normalizedDomain = Object.hasOwn(changes, 'normalizedDomain')
+          ? changes.normalizedDomain
+          : changes.$unset?.normalizedDomain
+            ? undefined
+            : current.normalizedDomain;
+        const candidates = await companies.findDuplicateCandidatesForEdit({
+          normalizedDomain,
+          normalizedName,
+          scope,
+          excludeId: companyId,
+        });
+        if (candidates.length) throw new DuplicateCompanyCandidatesError(candidates);
+      }
+
+      const company = await companies.updateProfile({
+        companyId,
+        scope,
+        expectedRevision: input.expectedRevision,
+        changes: Object.fromEntries(Object.entries(changes).filter(([key]) => key !== '$unset')),
+        unset: changes.$unset,
+      });
+      if (company) return company;
+      if (!(await companies.findForUpdate(companyId, scope))) return null;
+      throw new CompanyVersionConflictError();
+    },
+    async reassign({ companyId, assignedRepId, expectedRevision, reason, actor }) {
+      if (typeof reason !== 'string' || !reason.trim())
+        throw new CompanyAssignmentError('A reassignment reason is required.');
+      const scope = {};
+      return withTransaction(async (session) => {
+        const current = await companies.findByIdInSession(companyId, scope, session);
+        if (!current) return null;
+        if (current.revision !== expectedRevision) throw new CompanyVersionConflictError();
+        if (!/^[a-f\d]{24}$/iu.test(String(assignedRepId)))
+          throw new CompanyAssignmentError(
+            'assignedRepId must identify an active Sales Representative.',
+          );
+        if (!(await employeeDirectory.isActiveSalesRepresentative(assignedRepId, session)))
+          throw new CompanyAssignmentError(
+            'assignedRepId must identify an active Sales Representative.',
+          );
+        if (String(current.assignedRepId) === String(assignedRepId))
+          throw new CompanyAssignmentError(
+            'The company is already assigned to this representative.',
+          );
+        const updated = await companies.assign({
+          companyId,
+          scope,
+          expectedRevision,
+          assignedRepId,
+          session,
+        });
+        if (!updated) throw new CompanyVersionConflictError();
+        await ownershipEvents.append(
+          {
+            companyId,
+            previousRepId: current.assignedRepId,
+            newRepId: assignedRepId,
+            eventType: 'REASSIGNMENT',
+            reason: reason.trim(),
+            performedById: actor.userId,
+            createdAt: new Date(),
+          },
+          session,
+        );
+        return updated;
+      });
+    },
+    async ownershipHistory({ companyId, actor, page, limit }) {
+      const company = await companies.findById(companyId, scopeFor(actor));
+      if (!company) return null;
+      const skip = (page - 1) * limit;
+      const [events, total] = await Promise.all([
+        ownershipEvents.readForCompany({ companyId, skip, limit }),
+        ownershipEvents.countForCompany(companyId),
+      ]);
+      const userIds = [
+        ...new Set(
+          events.flatMap((event) =>
+            [event.previousRepId, event.newRepId, event.performedById].filter(Boolean).map(String),
+          ),
+        ),
+      ];
+      const users = await employeeDirectory.getSafeUserProjections(userIds);
+      const byId = new Map(users.map((user) => [user.id, user]));
+      const projection = (id) => (id ? (byId.get(String(id)) ?? { id: String(id) }) : null);
+      return {
+        items: events.map((event) => ({
+          previousRepresentative: projection(event.previousRepId),
+          newRepresentative: projection(event.newRepId),
+          eventType: event.eventType,
+          reason: event.reason ?? null,
+          performedBy: projection(event.performedById),
+          createdAt: event.createdAt,
+        })),
+        pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+      };
     },
     async list({ query, actor }) {
       const filter = actor.role === 'Sales Representative' ? { assignedRepId: actor.userId } : {};

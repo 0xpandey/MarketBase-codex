@@ -1,6 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { DuplicateCompanyCandidatesError } from '../../modules/companies/index.js';
+import {
+  CompanyAssignmentError,
+  CompanyVersionConflictError,
+  DuplicateCompanyCandidatesError,
+} from '../../modules/companies/index.js';
 import { createAccessTokenMiddleware } from '../http/middleware/accessToken.js';
 import { sendJson } from '../http/responses/sendJson.js';
 
@@ -23,6 +27,45 @@ const createSchema = z
         city: z.string().trim().max(100).optional(),
       })
       .strict()
+      .optional(),
+  })
+  .strict();
+const updateSchema = z
+  .object({
+    expectedRevision: z.number().int().min(1),
+    name: z.string().trim().min(1).max(200).optional(),
+    website: z.string().max(2048).optional(),
+    industry: z.string().trim().max(100).optional(),
+    status: z.enum(['Prospect', 'Customer', 'Inactive']).optional(),
+    size: z.enum(['Small', 'Medium', 'Large']).optional(),
+    location: z
+      .object({
+        country: z.string().trim().max(100).optional(),
+        state: z.string().trim().max(100).optional(),
+        city: z.string().trim().max(100).optional(),
+      })
+      .strict()
+      .refine((location) => Object.keys(location).length > 0)
+      .optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).some((key) => key !== 'expectedRevision'));
+const assignmentSchema = z
+  .object({
+    assignedRepId: z.string().regex(/^[a-f\d]{24}$/iu),
+    expectedRevision: z.number().int().min(1),
+    reason: z.string().trim().min(1),
+  })
+  .strict();
+const historyQuerySchema = z
+  .object({
+    page: z
+      .string()
+      .regex(/^[1-9]\d{0,8}$/u)
+      .optional(),
+    limit: z
+      .string()
+      .regex(/^[1-9]\d{0,2}$/u)
       .optional(),
   })
   .strict();
@@ -64,6 +107,7 @@ function denied(response) {
 }
 function serialize(company, marketing = false) {
   if (!company) return company;
+  company = company.toObject?.() ?? company;
   const result = { ...company, _id: String(company._id) };
   delete result.normalizedName;
   delete result.normalizedDomain;
@@ -72,6 +116,7 @@ function serialize(company, marketing = false) {
   if (marketing) {
     delete result.assignedRepId;
     delete result.createdById;
+    delete result.revision;
   }
   return result;
 }
@@ -104,6 +149,88 @@ export function createCompaniesRouter({ authRuntime, companiesRuntime }) {
           error: { code: 'DUPLICATE_COMPANY_CANDIDATES', message: error.message },
           data: { candidates: error.candidates.map((item) => serialize(item)) },
         });
+      return next(error);
+    }
+  });
+  router.patch('/:companyId', async (request, response, next) => {
+    if (!salesRoles.has(request.auth.role)) return denied(response);
+    if (!/^[a-f\d]{24}$/iu.test(request.params.companyId)) return invalid(response);
+    const parsed = updateSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return invalid(response);
+    try {
+      const company = await companiesRuntime.update({
+        companyId: request.params.companyId,
+        input: parsed.data,
+        actor: request.auth,
+      });
+      if (!company)
+        return sendJson(response, 404, {
+          error: { code: 'NOT_FOUND', message: 'Company not found.' },
+        });
+      return sendJson(response, 200, { data: { company: serialize(company) } });
+    } catch (error) {
+      if (error instanceof TypeError) return invalid(response);
+      if (error instanceof CompanyVersionConflictError)
+        return sendJson(response, 409, {
+          error: { code: 'VERSION_CONFLICT', message: error.message },
+        });
+      if (error instanceof DuplicateCompanyCandidatesError)
+        return sendJson(response, 409, {
+          error: { code: 'DUPLICATE_COMPANY_CANDIDATES', message: error.message },
+          data: { candidates: error.candidates.map((item) => serialize(item)) },
+        });
+      return next(error);
+    }
+  });
+  router.patch('/:companyId/assignment', async (request, response, next) => {
+    if (!['Admin', 'Sales Manager'].includes(request.auth.role)) return denied(response);
+    if (!/^[a-f\d]{24}$/iu.test(request.params.companyId)) return invalid(response);
+    const parsed = assignmentSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return invalid(response);
+    try {
+      const company = await companiesRuntime.reassign({
+        companyId: request.params.companyId,
+        ...parsed.data,
+        actor: request.auth,
+      });
+      if (!company)
+        return sendJson(response, 404, {
+          error: { code: 'NOT_FOUND', message: 'Company not found.' },
+        });
+      return sendJson(response, 200, { data: { company: serialize(company) } });
+    } catch (error) {
+      if (error instanceof CompanyAssignmentError || error instanceof TypeError)
+        return invalid(response);
+      if (error instanceof CompanyVersionConflictError)
+        return sendJson(response, 409, {
+          error: { code: 'VERSION_CONFLICT', message: error.message },
+        });
+      return next(error);
+    }
+  });
+  router.get('/:companyId/ownership-history', async (request, response, next) => {
+    if (request.auth.role === 'Marketing Manager') return denied(response);
+    if (!/^[a-f\d]{24}$/iu.test(request.params.companyId)) return invalid(response);
+    const parsed = historyQuerySchema.safeParse(request.query);
+    const page = Number(parsed.data?.page ?? 1);
+    const limit = Number(parsed.data?.limit ?? 20);
+    if (!parsed.success || page > 1_000_000 || limit > 100) return invalid(response);
+    try {
+      const result = await companiesRuntime.ownershipHistory({
+        companyId: request.params.companyId,
+        actor: request.auth,
+        page,
+        limit,
+      });
+      if (!result)
+        return sendJson(response, 404, {
+          error: { code: 'NOT_FOUND', message: 'Company not found.' },
+        });
+      return sendJson(response, 200, {
+        data: { history: result.items },
+        meta: { pagination: result.pagination },
+      });
+    } catch (error) {
       return next(error);
     }
   });

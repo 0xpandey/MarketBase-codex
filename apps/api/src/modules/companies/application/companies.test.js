@@ -9,10 +9,17 @@ function setup(candidates = []) {
     findDuplicateCandidates: vi.fn(async () => candidates),
     create: vi.fn(async (value) => value),
   };
+  const ownershipEvents = { append: vi.fn(async () => ({})) };
   const employeeDirectory = { isActiveSalesRepresentative: vi.fn(async () => true) };
   return {
-    service: createCompaniesService({ companies: repository, employeeDirectory }),
+    service: createCompaniesService({
+      companies: repository,
+      ownershipEvents,
+      employeeDirectory,
+      withTransaction: (work) => work({}),
+    }),
     repository,
+    ownershipEvents,
     employeeDirectory,
   };
 }
@@ -41,7 +48,7 @@ describe('Companies application rules', () => {
   });
 
   it('uses name fallback when no domain candidate exists and creates when there are no candidates', async () => {
-    const { service, repository } = setup();
+    const { service, repository, ownershipEvents } = setup();
     await service.create({ actor: admin, input: { name: 'Acme   Gems', assignedRepId: repId } });
     expect(repository.findDuplicateCandidates).toHaveBeenCalledWith({
       normalizedDomain: undefined,
@@ -55,11 +62,21 @@ describe('Companies application rules', () => {
         assignedRepId: repId,
         createdById: admin.userId,
       }),
+      {},
+    );
+    expect(ownershipEvents.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        previousRepId: null,
+        newRepId: repId,
+        eventType: 'INITIAL_ASSIGNMENT',
+        performedById: admin.userId,
+      }),
+      {},
     );
   });
 
   it('scopes representative duplicate checks to their own assigned companies and validates active assignment', async () => {
-    const { service, repository, employeeDirectory } = setup();
+    const { service, repository, employeeDirectory, ownershipEvents } = setup();
     const actor = { userId: repId, role: 'Sales Representative' };
     await service.create({ actor, input: { name: 'Owned' } });
     expect(repository.findDuplicateCandidates).toHaveBeenCalledWith({
@@ -70,6 +87,8 @@ describe('Companies application rules', () => {
     expect(employeeDirectory.isActiveSalesRepresentative).toHaveBeenCalledWith(repId);
     expect(repository.create).toHaveBeenCalledWith(
       expect.objectContaining({ assignedRepId: repId, createdById: repId }),
+      {},
     );
+    expect(ownershipEvents.append).toHaveBeenCalled();
   });
 });

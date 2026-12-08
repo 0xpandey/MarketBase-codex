@@ -19,6 +19,10 @@ import { createMfaChallengeTokenService } from './mfaChallengeToken.service.js';
 import * as totp from './totp.service.js';
 import { createRecoveryCodes, hashRecoveryCode } from './recoveryCode.service.js';
 
+export function createEmployeeDirectoryRuntime() {
+  return createEmployeeDirectory({ users: userRepository });
+}
+
 export function createIdentityRuntime({ config, logger, clock = () => Date.now() }) {
   const credentials = createCredentialService(config?.CSRF_SECRET);
   const accessTokens = createAccessTokenService({

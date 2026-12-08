@@ -2,8 +2,8 @@ import mongoose from 'mongoose';
 import { env } from '../../config/env.js';
 
 export const database = Object.freeze({
-  async connect(uri = env.MONGODB_URI) {
-    await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
+  async connect(uri = env.MONGODB_URI, options = {}) {
+    await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000, ...options });
     return mongoose.connection;
   },
 

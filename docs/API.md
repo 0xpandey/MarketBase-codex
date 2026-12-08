@@ -6,6 +6,69 @@ This document records the API contract and distinguishes implemented behavior fr
 
 The approved API boundary is a JavaScript Node.js/Express backend exposing a versioned REST API under `/api/v1`, documented with OpenAPI 3.0 / Swagger. The React/Vite client communicates with it using HTTP and Axios; authenticated realtime notification delivery uses Socket.IO as described in Section 10. The API runs inside the single-deployment Modular Monolith, not as a separate service per module.
 
+## Companies: editing, assignment, and ownership history (Task 07B1)
+
+These endpoints use the existing `{ data, meta? }` success envelope and `{ error: { code, message } }` error envelope. All company endpoints require an authenticated employee. Company response objects include `revision` for optimistic concurrency and omit normalized keys. Marketing Manager company reads remain safe profile projections; Marketing Managers cannot use mutation or ownership history endpoints.
+
+### `PATCH /api/v1/companies/{companyId}`
+
+Updates one or more company profile fields. `expectedRevision` is required and must be a positive JSON integer. At least one editable field is required. The body is strict; unknown and system-managed fields return `400 INVALID_REQUEST`.
+
+Editable fields are `name`, `website`, `industry`, `location.country`, `location.state`, `location.city`, `size`, and `status`. Existing Task 07A enums and URL validation apply. Name changes use NFKC, trim, whitespace collapse, and lowercase duplicate normalization; website changes reuse the existing URL and IDN/DNS normalization.
+
+Example request:
+
+```json
+{
+  "expectedRevision": 3,
+  "name": "North Star Jewellers",
+  "website": "https://northstar.example",
+  "location": { "country": "India", "state": "Gujarat", "city": "Surat" }
+}
+```
+
+Success: `200 { "data": { "company": { "_id": "…", "name": "North Star Jewellers", "website": "https://northstar.example", "revision": 4 } } }` (the company object also contains its other profile fields and timestamps). Duplicate domain candidates take precedence over normalized-name candidates and return `409 DUPLICATE_COMPANY_CANDIDATES` with safely projected candidate profiles. The company being edited is excluded. Unrelated-only changes do not perform duplicate checks. Stale revisions return `409 VERSION_CONFLICT`; inaccessible records return safe `404 NOT_FOUND`.
+
+### `PATCH /api/v1/companies/{companyId}/assignment`
+
+Admin and Sales Manager only. Reassignment requires an active Sales Representative, a different owner, and a non-empty `reason` as required by the approved company workflow.
+
+```json
+{ "assignedRepId": "507f1f77bcf86cd799439011", "expectedRevision": 4, "reason": "Coverage realignment" }
+```
+
+Success: `200 { "data": { "company": { "_id": "…", "assignedRepId": "507f1f77bcf86cd799439011", "revision": 5 } } }`. Invalid/inactive/wrong-role or unchanged representatives return `400 INVALID_REQUEST`; stale revisions return `409 VERSION_CONFLICT`; inaccessible companies return `404 NOT_FOUND`. Company update and history append commit in one MongoDB transaction. Database exceptions use the centralized safe error response.
+
+### `GET /api/v1/companies/{companyId}/ownership-history`
+
+Returns chronologically ordered events with `_id` as a deterministic tie-breaker. Pagination follows the existing page convention (default page 1, limit 20; maximum limit 100):
+
+```json
+{
+  "data": { "history": [{
+    "previousRepresentative": null,
+    "newRepresentative": { "id": "507f1f77bcf86cd799439011", "role": "Sales Representative" },
+    "eventType": "INITIAL_ASSIGNMENT",
+    "reason": null,
+    "performedBy": { "id": "507f1f77bcf86cd799439012", "role": "Admin" },
+    "createdAt": "2026-12-07T10:00:00.000Z"
+  }] },
+  "meta": { "pagination": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 } }
+}
+```
+
+Only safe Identity projections (`id`, `role`) are returned. `reason` is `null` for initial assignment and records the required reason for reassignment. Admin and Sales Managers may read any company history; Sales Representatives may read full history only while currently assigned; Marketing Managers receive `403 FORBIDDEN`. An inaccessible company returns `404 NOT_FOUND` before the event repository is queried.
+
+| Operation | Admin | Sales Manager | Sales Representative | Marketing Manager |
+|---|---|---|---|---|
+| Edit profile | All companies | All workspace companies | Assigned only | Denied |
+| Reassign | All companies | All workspace companies | Denied | Denied |
+| Read ownership history | All companies | All workspace companies | Currently assigned only | Denied |
+
+#### Ownership history backfill
+
+The backfill is controlled and never runs at application startup. Run it in apply mode before deploying the new mutation routes for legacy company records. From the repository root, first run `npm run companies:ownership-backfill --workspace=@marketpulse/api` for a dry run. Review `invalidReferences`; records with a missing creator/representative or a representative with the wrong role are reported and skipped. Apply valid entries with `npm run companies:ownership-backfill --workspace=@marketpulse/api -- --apply`. Optional batch sizing is supported, for example `-- --apply --batch-size=100`. A deterministic unique initial-event index makes reruns idempotent. The script initializes missing company `revision` values to 1 only in apply mode. It requires the configured MongoDB connection and creates no historical reassignment records.
+
 The API is a transport boundary, not permission to bypass module ownership. Controllers handle HTTP concerns, validate request shape, establish the authorization context, call the owning module's application interface, and serialize results. Business rules and persistence access remain with the owning module. Cross-module behavior uses documented interfaces and events; controllers must not import arbitrary module repositories or Mongoose models.
 
 ## 2. Conventions (proposed)

@@ -38,3 +38,35 @@
 - Do not begin implementation beyond the user's explicit request. Do not fabricate implementation status, test results, or successful outcomes.
 - Report concisely in chat: completed work, exact files changed, architecture impact, verification performed, and remaining issues or blockers.
 - Prioritize correctness, security, and working functionality over repeated analysis or cosmetic changes.
+
+## Frontend UI/UX Standards
+
+MarketPulse must provide a professional enterprise CRM experience.
+
+Use publicly available product screenshots, documentation and product tours from the following platforms as UI/UX references:
+
+- HubSpot (hubspot.com): CRM layout, company records, contacts and activity timelines.
+- Salesforce (salesforce.com): enterprise record management, filters and related records.
+- Pipedrive (pipedrive.com): sales pipelines, activities and follow-up workflows.
+- Demandbase (demandbase.com): account intelligence, marketing campaigns, buying intent and analytics.
+
+Study actual application interfaces rather than only marketing landing pages.
+
+Combine relevant interaction patterns into an original, consistent MarketPulse design system.
+
+Requirements:
+- Reusable layouts and UI components.
+- Consistent colors, typography, spacing and icons.
+- Responsive, accessible interfaces.
+- Professional tables, forms, filters and dashboards.
+- Role-aware navigation and actions.
+- Real backend integration.
+- Loading, empty, error and success states.
+- Avoid unnecessary animations, gradients and decorative elements.
+- Do not copy proprietary source code, logos, branding or assets.
+- Do not introduce unapproved features merely because a reference platform supports them.
+- Do not introduce unnecessary dependencies.
+- Backend authorization remains mandatory.
+- Preserve the approved architecture and business requirements.
+
+Perform UI reference research once, establish reusable design conventions and apply them across subsequent modules. Avoid repeating research unless necessary.
