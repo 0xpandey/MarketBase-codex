@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { AuthApiError, createAuthApi } from './auth/authApi.js';
 import { createAuthService } from './auth/authService.js';
 import CompaniesPage from './companies/CompaniesPage.jsx';
+import RecordsPage from './records/RecordsPage.jsx';
+import EmployeesPage from './employees/EmployeesPage.jsx';
 import {
   createAuthRefreshCoordinator,
   WebLocksUnavailableError,
@@ -126,6 +128,87 @@ function Login({ onSubmit, busy, error, disabled }) {
         </button>
       </form>
       <p className="form-note">Need access? Contact your MarketPulse administrator.</p>
+    </>
+  );
+}
+
+function InvitationActivation({ token, onComplete }) {
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [complete, setComplete] = useState(false);
+  async function submit(event) {
+    event.preventDefault();
+    if (password !== confirmation) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const api = createAuthApi();
+      await api.acceptInvitation(token, password);
+      setComplete(true);
+      setPassword('');
+      setConfirmation('');
+    } catch {
+      setError(
+        'This invitation is invalid or expired. Request a new invitation from your administrator.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (complete)
+    return (
+      <>
+        <h2>Account activated</h2>
+        <p className="form-intro">
+          Your password is set. Sign in to continue with the account security setup required for
+          your role.
+        </p>
+        <button className="button button-primary" type="button" onClick={onComplete}>
+          Continue to sign in
+        </button>
+      </>
+    );
+  return (
+    <>
+      <h2>Activate your account</h2>
+      <p className="form-intro">Set a password to complete your one-time invitation.</p>
+      <form className="form-stack" onSubmit={submit}>
+        <Field
+          id="activation-password"
+          label="Password"
+          type="password"
+          autoComplete="new-password"
+          minLength={12}
+          required
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          disabled={busy}
+        />
+        <Field
+          id="activation-confirmation"
+          label="Confirm password"
+          type="password"
+          autoComplete="new-password"
+          minLength={12}
+          required
+          value={confirmation}
+          onChange={(event) => setConfirmation(event.target.value)}
+          disabled={busy}
+        />
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        <button className="button button-primary" type="submit" disabled={busy}>
+          {busy ? 'Activating…' : 'Set password and activate'}
+        </button>
+      </form>
     </>
   );
 }
@@ -474,6 +557,8 @@ function EmployeeSecurity({ auth, onWebLocksError }) {
 
 function Shell({ session, auth, onLogout, logoutBusy, logoutError, onWebLocksError }) {
   const [section, setSection] = useState('companies');
+  const [relatedCompanyId, setRelatedCompanyId] = useState('');
+  const [startRelatedCreate, setStartRelatedCreate] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const employee = session.user.role !== 'Admin';
   return (
@@ -498,6 +583,37 @@ function Shell({ session, auth, onLogout, logoutBusy, logoutError, onWebLocksErr
           >
             <span aria-hidden="true">▦</span> Companies
           </button>
+          <button
+            className={`nav-item${section === 'contacts' ? ' active' : ''}`}
+            type="button"
+            onClick={() => {
+              setStartRelatedCreate(false);
+              setSection('contacts');
+            }}
+          >
+            Contacts
+          </button>
+          {session.user.role !== 'Marketing Manager' && (
+            <button
+              className={`nav-item${section === 'leads' ? ' active' : ''}`}
+              type="button"
+              onClick={() => {
+                setStartRelatedCreate(false);
+                setSection('leads');
+              }}
+            >
+              Leads
+            </button>
+          )}
+          {session.user.role === 'Admin' && (
+            <button
+              className={`nav-item${section === 'employees' ? ' active' : ''}`}
+              type="button"
+              onClick={() => setSection('employees')}
+            >
+              Employees
+            </button>
+          )}
           {employee && (
             <button
               className={`nav-item${section === 'security' ? ' active' : ''}`}
@@ -529,7 +645,11 @@ function Shell({ session, auth, onLogout, logoutBusy, logoutError, onWebLocksErr
       </aside>
       <main className="app-main">
         <header className="app-topbar">
-          <p>{section === 'security' ? 'Account security' : 'Workspace / Companies'}</p>
+          <p>
+            {section === 'security'
+              ? 'Account security'
+              : `Workspace / ${section[0].toUpperCase()}${section.slice(1)}`}
+          </p>
           <div className="topbar-user">
             <span>{session.user.email}</span>
             <span className="role-pill">{session.user.role}</span>
@@ -541,14 +661,32 @@ function Shell({ session, auth, onLogout, logoutBusy, logoutError, onWebLocksErr
               {logoutError}
             </p>
           )}
-          {section === 'security' && employee ? (
+          {section === 'employees' && session.user.role === 'Admin' ? (
+            <EmployeesPage auth={auth} />
+          ) : section === 'security' && employee ? (
             <section className="content-card security-card">
               <p className="kicker">ACCOUNT SECURITY</p>
               <h1>Protect your account</h1>
               <EmployeeSecurity auth={auth} onWebLocksError={onWebLocksError} />
             </section>
+          ) : section === 'contacts' || section === 'leads' ? (
+            <RecordsPage
+              kind={section}
+              auth={auth}
+              user={session.user}
+              initialCompanyId={relatedCompanyId}
+              startCreate={startRelatedCreate}
+            />
           ) : (
-            <CompaniesPage auth={auth} user={session.user} />
+            <CompaniesPage
+              auth={auth}
+              user={session.user}
+              onNavigate={(destination, companyId, create) => {
+                setRelatedCompanyId(companyId);
+                setStartRelatedCreate(Boolean(create));
+                setSection(destination);
+              }}
+            />
           )}
         </div>
       </main>
@@ -569,7 +707,15 @@ export default function App() {
   const [formError, setFormError] = useState('');
   const [logoutError, setLogoutError] = useState('');
   const [logoutBusy, setLogoutBusy] = useState(false);
+  const [activationToken, setActivationToken] = useState(
+    () => new URLSearchParams(window.location.hash.slice(1)).get('activate') || '',
+  );
   const serviceRef = useRef(null);
+
+  useEffect(() => {
+    if (activationToken)
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  }, [activationToken]);
 
   useEffect(() => {
     let active = true;
@@ -779,6 +925,12 @@ export default function App() {
           error={formError}
           admin
         />
+      </AuthCard>
+    );
+  if (activationToken)
+    return (
+      <AuthCard step="One-time employee invitation">
+        <InvitationActivation token={activationToken} onComplete={() => setActivationToken('')} />
       </AuthCard>
     );
   return (

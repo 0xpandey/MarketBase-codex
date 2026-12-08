@@ -917,6 +917,60 @@ button:disabled {
   max-width: 700px;
   padding: clamp(25px, 4vw, 43px);
 }
+.employee-invite-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(190px, 0.7fr) auto;
+  align-items: end;
+  gap: 14px;
+  margin: 22px 0 30px;
+}
+.employee-invite-form select {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #d8e0e7;
+  border-radius: 8px;
+  background: #fff;
+  color: #243b4d;
+  font: inherit;
+}
+.content-card h2 {
+  margin-top: 30px;
+  color: #172a3a;
+  font-size: 18px;
+}
+.table-scroll {
+  overflow-x: auto;
+}
+.table-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.table-scroll th,
+.table-scroll td {
+  padding: 12px 14px;
+  border-bottom: 1px solid #e8edf1;
+  white-space: nowrap;
+}
+.table-scroll th {
+  color: #748393;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.form-success {
+  color: #087c63;
+}
+.setup-secret small {
+  display: block;
+  margin-top: 8px;
+  color: #748393;
+}
+@media (max-width: 760px) {
+  .employee-invite-form {
+    grid-template-columns: 1fr;
+  }
+}
 .content-card h1 {
   margin-bottom: 22px;
   font-size: 31px;

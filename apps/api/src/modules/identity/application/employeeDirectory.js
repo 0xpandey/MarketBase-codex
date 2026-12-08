@@ -9,5 +9,8 @@ export function createEmployeeDirectory({ users }) {
     async listActiveSalesRepresentatives() {
       return users.findActiveSalesRepresentatives();
     },
+    async listEmployees() {
+      return users.listEmployeeDirectory();
+    },
   });
 }

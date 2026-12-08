@@ -11,7 +11,12 @@ import { requireRole } from '../http/middleware/authorization.js';
 import { validateBody } from '../http/middleware/requestValidation.js';
 import { z } from 'zod';
 
-const inviteBody = z.object({ email: z.string(), role: z.string() }).strict();
+const inviteBody = z
+  .object({
+    email: z.string(),
+    role: z.enum(['Sales Manager', 'Sales Representative', 'Marketing Manager']),
+  })
+  .strict();
 const emptyBody = z.object({}).strict();
 
 function forbidden(response) {
@@ -55,6 +60,15 @@ export function createUsersRouter({ authRuntime }) {
       });
     };
   }
+
+  router.get('/', requireAdmin('employee.list'), async (_request, response, next) => {
+    try {
+      const employees = await authRuntime.employeeDirectory.listEmployees();
+      return sendJson(response, 200, { data: { employees } });
+    } catch (error) {
+      return next(error);
+    }
+  });
 
   router.post(
     '/',

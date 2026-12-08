@@ -100,6 +100,27 @@ describe('Identity employee credentials persistence integration', () => {
     ).toBe(true);
   });
 
+  it('makes a newly activated Sales Representative available to assignment selectors', async () => {
+    const invited = await runtime.employeeCredentials.inviteEmployee({
+      actor: adminActor(),
+      email: 'new-rep@example.test',
+      role: 'Sales Representative',
+    });
+    const pending = await User.findOne({ normalizedEmail: 'new-rep@example.test' });
+    employee = pending;
+    expect(await runtime.employeeDirectory.listActiveSalesRepresentatives()).not.toContainEqual(
+      expect.objectContaining({ id: String(pending._id) }),
+    );
+    await runtime.employeeCredentials.acceptInvitation({
+      token: invited.invitationToken,
+      password: 'New representative passphrase 2026',
+    });
+    expect(await runtime.employeeDirectory.listActiveSalesRepresentatives()).toContainEqual({
+      id: String(pending._id),
+      email: 'new-rep@example.test',
+    });
+  });
+
   it('allows only one concurrent invitation acceptance', async () => {
     const invited = await runtime.employeeCredentials.inviteEmployee({
       actor: adminActor(),

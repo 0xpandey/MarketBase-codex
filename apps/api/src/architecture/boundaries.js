@@ -74,6 +74,15 @@ export function inspectModuleImport(fromPath, toPath, specifier = '') {
   ) {
     return null;
   }
+  if (
+    source?.layer === 'public' &&
+    ['contacts', 'leads'].includes(source.name) &&
+    target?.name === source.name &&
+    target.layer === 'infrastructure' &&
+    target.normalized.endsWith(`/${source.name}/infrastructure/runtime.js`)
+  ) {
+    return null;
+  }
   if (!source || source.name !== target.name) return null;
 
   const allowedLayers = {

@@ -37,6 +37,19 @@ export function createUserRepository(model = User) {
         .lean();
       return users.map(({ _id, email }) => ({ id: String(_id), email }));
     },
+    async listEmployeeDirectory() {
+      const users = await model
+        .find({})
+        .select('_id email role status')
+        .sort({ email: 1, _id: 1 })
+        .lean();
+      return users.map(({ _id, email, role, status }) => ({
+        id: String(_id),
+        email,
+        role,
+        status,
+      }));
+    },
     async findByIdForAuthentication(userId) {
       return model.findById(userId).select('+mfa.secret +mfa.verifiedAt');
     },

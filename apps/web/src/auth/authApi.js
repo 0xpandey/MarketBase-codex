@@ -37,6 +37,8 @@ export function createAuthApi({
 
   return Object.freeze({
     request,
+    acceptInvitation: (token, password) =>
+      request('/auth/invitations/accept', { method: 'POST', body: { token, password } }),
     bootstrapCsrf: () => request('/auth/csrf'),
     login: (email, password) =>
       request('/auth/login', { method: 'POST', body: { email, password } }),

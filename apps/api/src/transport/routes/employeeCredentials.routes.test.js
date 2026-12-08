@@ -41,6 +41,16 @@ function makeApp({ role = 'Admin', overrides = {} } = {}) {
       }),
       completePasswordReset: vi.fn().mockResolvedValue({ completed: true }),
     },
+    employeeDirectory: {
+      listEmployees: vi.fn().mockResolvedValue([
+        {
+          id: 'user-id',
+          email: 'rep@example.com',
+          role: 'Sales Representative',
+          status: 'active',
+        },
+      ]),
+    },
     recordAdminActionDenied: vi.fn().mockResolvedValue(undefined),
     publicCredentialRateLimiter: createPublicCredentialRateLimiter({
       keyForToken: (token) => token,
@@ -58,6 +68,28 @@ function makeApp({ role = 'Admin', overrides = {} } = {}) {
 }
 
 describe('employee invitation and password recovery routes', () => {
+  it('lists safe employee fields for Admins and denies other roles', async () => {
+    const { app, authRuntime } = makeApp();
+    const response = await request(app)
+      .get('/api/v1/users')
+      .set('Authorization', 'Bearer test-access');
+    expect(response.status).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.body.data.employees[0]).toEqual({
+      id: 'user-id',
+      email: 'rep@example.com',
+      role: 'Sales Representative',
+      status: 'active',
+    });
+    const denied = makeApp({ role: 'Sales Manager' });
+    expect(
+      (await request(denied.app).get('/api/v1/users').set('Authorization', 'Bearer test-access'))
+        .status,
+    ).toBe(403);
+    expect(denied.authRuntime.employeeDirectory.listEmployees).not.toHaveBeenCalled();
+    expect(authRuntime.employeeDirectory.listEmployees).toHaveBeenCalledOnce();
+  });
+
   it('requires current Admin authentication and returns the invitation token once without caching', async () => {
     const { app, authRuntime } = makeApp();
     const response = await request(app)

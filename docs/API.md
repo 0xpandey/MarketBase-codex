@@ -2,7 +2,7 @@
 
 ## 1. Status and API overview
 
-This document records the API contract and distinguishes implemented behavior from proposed or deferred behavior. Authentication endpoints and the Companies module are implemented in this checkout; the remaining designs below are proposals, not claims of implementation.
+This document records the API contract and distinguishes implemented behavior from proposed or deferred behavior. Authentication, Companies, Contacts, and Leads are implemented in this checkout. Other designs below remain proposals unless marked as implemented.
 
 The approved API boundary is a JavaScript Node.js/Express backend exposing a versioned REST API under `/api/v1`, documented with OpenAPI 3.0 / Swagger. The React/Vite client communicates with it using HTTP and Axios; authenticated realtime notification delivery uses Socket.IO as described in Section 10. The API runs inside the single-deployment Modular Monolith, not as a separate service per module.
 
@@ -401,6 +401,12 @@ Dashboard refresh behavior is initial load, 60-second polling, Socket.IO updates
 Advanced search productivity such as saved filters/views, recent search history APIs, and Command Palette-specific behavior is P1 or deferred as described in the architecture. Do not expose unauthorized snippets, totals, or autocomplete suggestions.
 
 ## 8. Workflow and integrity requirements at the API boundary
+
+## Task 08 implementation notes
+
+The Contacts and Leads endpoints in Sections 7.4–7.5 are implemented with the Task 08 defaults in [ADR-008](adr/ADR-008-contacts-leads-task-08.md). Contact profile writes use expected revisions. Email duplicate lookup uses NFKC, trim, and lowercase and returns only candidates whose company is accessible to the caller; no email uniqueness constraint is imposed. Contact transfer requires Admin or Sales Manager, a reason, an accessible active destination company, and no Lead reference. Contact archive/reactivation preserve history.
+
+Lead source is required free text up to 100 characters. New Lead owner comes from the current Company representative; company ownership reassignment does not update existing Leads. Duplicate company/contact pairs set `duplicateReview` for human follow-up; leads are never merged. Lead update does not change ownership; use the reassignment endpoint, which requires Admin or Sales Manager, an active Sales Representative, a reason, and appends ownership history. Any listed stage is permitted from a nonterminal stage; Converted and Lost are terminal. Every stage transition records a reason and history. `estimatedValue` is a non-negative JSON number; currency and precision conventions remain open.
 
 The controller validates transport shape; the owning module makes the business decision and accesses its own persistence. Cross-module references use module interfaces. The API must preserve these workflows:
 

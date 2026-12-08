@@ -5,6 +5,10 @@ import { createAccountRecoveryRouter } from '../transport/routes/accountRecovery
 import { createMfaRouter } from '../transport/routes/mfa.routes.js';
 import { createCompaniesRouter } from '../transport/routes/companies.routes.js';
 import { createCompaniesRuntime } from '../modules/companies/index.js';
+import { createContactsRouter } from '../transport/routes/contacts.routes.js';
+import { createContactsRuntime } from '../modules/contacts/index.js';
+import { createLeadsRouter } from '../transport/routes/leads.routes.js';
+import { createLeadsRuntime } from '../modules/leads/index.js';
 
 export function registerRoutes(app, { databaseAdapter, authRuntime, config }) {
   app.use('/api/v1/health', createHealthRouter({ databaseAdapter }));
@@ -12,13 +16,26 @@ export function registerRoutes(app, { databaseAdapter, authRuntime, config }) {
   app.use('/api/v1/auth', createAccountRecoveryRouter({ authRuntime }));
   app.use('/api/v1/auth', createMfaRouter({ authRuntime, config }));
   app.use('/api/v1/users', createUsersRouter({ authRuntime }));
+  const companiesRuntime = createCompaniesRuntime({
+    employeeDirectory: authRuntime.employeeDirectory,
+  });
+  let leadsRuntime;
+  const contactsRuntime = createContactsRuntime({
+    companiesRuntime,
+    leadsRuntime: { hasLeadForContact: (...args) => leadsRuntime.hasLeadForContact(...args) },
+  });
+  leadsRuntime = createLeadsRuntime({
+    companiesRuntime,
+    contactsRuntime,
+    employeeDirectory: authRuntime.employeeDirectory,
+  });
+  app.use('/api/v1', createContactsRouter({ authRuntime, contactsRuntime }));
+  app.use('/api/v1/leads', createLeadsRouter({ authRuntime, leadsRuntime }));
   app.use(
     '/api/v1/companies',
     createCompaniesRouter({
       authRuntime,
-      companiesRuntime: createCompaniesRuntime({
-        employeeDirectory: authRuntime.employeeDirectory,
-      }),
+      companiesRuntime,
     }),
   );
 }

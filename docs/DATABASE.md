@@ -1,8 +1,14 @@
 # MarketPulse Database Design
 
+## Task 08 implementation status
+
+Contacts and Leads P0 are implemented using the approved Task 08 defaults recorded in [ADR-008](adr/ADR-008-contacts-leads-task-08.md). Contacts persist required `name`, `email`, and `normalizedEmail`, optional `phone` and `title`, `companyId`, `revision`, archive state, and timestamps. Normalized-email indexes are non-unique. Contact lifecycle and transfer history is append-only. Transfers are rejected when any Lead references the Contact.
+
+Leads persist `companyId`, `primaryContactId`, `assignedRepId`, required free-text `source` (maximum 100 characters), approved stage, optional estimated value and expected close date, duplicate review flag, revision, and timestamps. Lead stage and ownership history is append-only. New Leads inherit the Company's current representative; company reassignment leaves existing Lead ownership unchanged. The application does not create an additional sales pipeline or conversion workflow.
+
 ## 1. Status and conventions
 
-This is an implementation-oriented design derived from [`ARCHITECTURE.md`](../ARCHITECTURE.md), not a report of an existing database. The inspected repository has no application code, Mongoose models, migrations, or database scripts. No schema or index described here should be treated as implemented.
+This document combines approved design guidance with explicit implementation status. Contacts and Leads implementation is described in the Task 08 status section above; Companies status is described in the Task 07 note below. Other schema and index descriptions remain design guidance unless explicitly marked implemented.
 
 **Task 07 implementation note (2026-12):** The Companies module owns `companies`, `companyOwnershipEvents`, and `companyLifecycleEvents`; see [API.md](API.md#companies-editing-assignment-and-ownership-history-task-07b1) for live request contracts and controlled history backfill. Company lifecycle actions and their immutable audit events commit in the same MongoDB transaction. The rest of this document remains design guidance unless explicitly marked implemented below.
 

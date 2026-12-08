@@ -41,6 +41,16 @@ export function createCompaniesService({
   withTransaction,
 }) {
   return Object.freeze({
+    async getAccessibleCompany({ companyId, actor }) {
+      const company = await companies.findById(companyId, scopeFor(actor));
+      return company
+        ? {
+            id: String(company._id),
+            assignedRepId: String(company.assignedRepId),
+            archivedAt: company.archivedAt ?? null,
+          }
+        : null;
+    },
     async create({ input, actor }) {
       const normalizedName = normalizeCompanyName(input.name);
       const { website, domain: normalizedDomain } = normalizeWebsite(input.website);

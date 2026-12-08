@@ -92,6 +92,42 @@ describe('Modular Monolith boundary rules', () => {
     ).toMatch(/public must not depend on infrastructure/);
   });
 
+  it('allows Contacts and Leads to expose only their own runtime while retaining boundary denials', () => {
+    for (const moduleName of ['contacts', 'leads']) {
+      expect(
+        inspectModuleImport(
+          `apps/api/src/modules/${moduleName}/index.js`,
+          `apps/api/src/modules/${moduleName}/infrastructure/runtime.js`,
+          './infrastructure/runtime.js',
+        ),
+      ).toBeNull();
+      expect(
+        inspectModuleImport(
+          `apps/api/src/modules/${moduleName}/index.js`,
+          `apps/api/src/modules/${moduleName}/infrastructure/${moduleName.slice(0, -1)}.model.js`,
+          './infrastructure/model.js',
+        ),
+      ).toMatch(/public must not depend on infrastructure/);
+      expect(
+        inspectModuleImport(
+          `apps/api/src/modules/${moduleName}/application/service.js`,
+          `apps/api/src/modules/${moduleName}/infrastructure/runtime.js`,
+          './infrastructure/runtime.js',
+        ),
+      ).toMatch(/application must not depend on infrastructure/);
+      expect(
+        inspectModuleImport(`apps/api/src/modules/${moduleName}/domain/rules.js`, null, 'mongoose'),
+      ).toMatch(/must not depend directly on package/);
+    }
+    expect(
+      inspectModuleImport(
+        'apps/api/src/modules/contacts/index.js',
+        'apps/api/src/modules/leads/infrastructure/runtime.js',
+        '../../leads/infrastructure/runtime.js',
+      ),
+    ).toMatch(/index\.js/);
+  });
+
   it('resolves local imports and reports cycles', () => {
     const files = new Set(['src/a.js', 'src/b.js']);
     expect(resolveRelativeImport('src/a.js', './b.js', files)).toBe('src/b.js');

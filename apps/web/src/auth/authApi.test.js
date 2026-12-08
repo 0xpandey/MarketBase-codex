@@ -69,6 +69,20 @@ describe('authentication API client', () => {
     );
   });
 
+  it('accepts an invitation through the existing unauthenticated one-time credential endpoint', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(response(200, { data: { user: { status: 'active' } } }));
+    const api = createAuthApi({ baseUrl: '/api/v1', fetchImpl });
+    await api.acceptInvitation('one-time-token', 'a secure activation passphrase');
+    expect(fetchImpl).toHaveBeenCalledWith('/api/v1/auth/invitations/accept', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: 'one-time-token', password: 'a secure activation passphrase' }),
+    });
+  });
+
   it('exposes only safe status and code metadata from API failures', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(
       response(401, {

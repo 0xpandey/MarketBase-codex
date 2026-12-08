@@ -173,13 +173,15 @@ function AssignmentForm({ company, representatives, onSave, onCancel }) {
   );
 }
 
-export default function CompaniesPage({ auth, user }) {
+export default function CompaniesPage({ auth, user, onNavigate }) {
   const api = useMemo(() => createCompaniesApi({ request: auth.request }), [auth]);
   const canManage = managerRoles.includes(user.role);
   const canSell = salesRoles.includes(user.role);
   const [companies, setCompanies] = useState([]);
   const [representatives, setRepresentatives] = useState([]);
   const [history, setHistory] = useState([]);
+  const [relatedContacts, setRelatedContacts] = useState([]);
+  const [relatedLeads, setRelatedLeads] = useState([]);
   const [selected, setSelected] = useState(null);
   const [mode, setMode] = useState('list');
   const [search, setSearch] = useState('');
@@ -246,6 +248,16 @@ export default function CompaniesPage({ auth, user }) {
       const company = data.company;
       setSelected(company);
       setMode('detail');
+      const contactsData = await auth
+        .request(`/companies/${id}/contacts?limit=100`)
+        .catch(() => ({ contacts: [] }));
+      setRelatedContacts(contactsData.contacts ?? []);
+      if (user.role !== 'Marketing Manager') {
+        const leadsData = await auth
+          .request(`/leads?companyId=${id}&limit=100`)
+          .catch(() => ({ leads: [] }));
+        setRelatedLeads(leadsData.leads ?? []);
+      } else setRelatedLeads([]);
       if (user.role !== 'Marketing Manager') {
         const [ownership, lifecycle] = await Promise.all([
           api.history(id),
@@ -461,6 +473,60 @@ export default function CompaniesPage({ auth, user }) {
               <dd>{selected.revision}</dd>
             </div>
           </dl>
+          <section className="history-section related-records">
+            <div className="detail-heading">
+              <h3>Contacts ({relatedContacts.length})</h3>
+              <button
+                className="button button-secondary"
+                onClick={() => onNavigate?.('contacts', selected._id, true)}
+              >
+                Add contact
+              </button>
+            </div>
+            {relatedContacts.length ? (
+              <ul>
+                {relatedContacts.map((contact) => (
+                  <li key={contact._id}>
+                    <strong>{contact.name}</strong>
+                    <span>{contact.email}</span>
+                    <span>{contact.title || '—'}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>No contacts linked to this company.</p>
+            )}
+          </section>
+          {user.role !== 'Marketing Manager' && (
+            <section className="history-section related-records">
+              <div className="detail-heading">
+                <h3>Leads ({relatedLeads.length})</h3>
+                <button
+                  className="button button-secondary"
+                  onClick={() => onNavigate?.('leads', selected._id, true)}
+                >
+                  Add lead
+                </button>
+              </div>
+              {relatedLeads.length ? (
+                <ul>
+                  {relatedLeads.map((lead) => (
+                    <li key={lead._id}>
+                      <strong>{lead.source}</strong>
+                      <span>{lead.stage}</span>
+                      <span>
+                        {lead.expectedCloseDate
+                          ? new Date(lead.expectedCloseDate).toLocaleDateString()
+                          : 'Close date not set'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>No leads linked to this company.</p>
+              )}
+            </section>
+          )}
           {user.role !== 'Marketing Manager' && (
             <section className="history-section">
               <h3>Company history</h3>
