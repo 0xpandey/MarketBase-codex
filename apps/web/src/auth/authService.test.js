@@ -121,6 +121,18 @@ describe('in-memory authentication service', () => {
     expect(globalThis.sessionStorage.length).toBe(0);
   });
 
+  it('sends authenticated resource requests with the in-memory token without exposing it in snapshots', async () => {
+    const { service, api } = setup({
+      request: vi.fn().mockResolvedValue({ company: { _id: 'company-id' } }),
+    });
+    await service.login('rep@example.test', 'secret-password');
+    await expect(service.request('/companies')).resolves.toEqual({
+      company: { _id: 'company-id' },
+    });
+    expect(api.request).toHaveBeenCalledWith('/companies', { accessToken: 'access-token' });
+    expect(service.snapshot()).not.toHaveProperty('accessToken');
+  });
+
   it('keeps the Admin challenge restricted and exposes recovery codes only after verified enrollment', async () => {
     const { service, api } = setup({
       login: vi.fn().mockResolvedValue({

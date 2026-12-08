@@ -29,6 +29,14 @@ export function createUserRepository(model = User) {
         .lean();
       return users.map(({ _id, role }) => ({ id: String(_id), role }));
     },
+    async findActiveSalesRepresentatives() {
+      const users = await model
+        .find({ role: 'Sales Representative', status: 'active' })
+        .select('_id email')
+        .sort({ email: 1, _id: 1 })
+        .lean();
+      return users.map(({ _id, email }) => ({ id: String(_id), email }));
+    },
     async findByIdForAuthentication(userId) {
       return model.findById(userId).select('+mfa.secret +mfa.verifiedAt');
     },

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AuthApiError, createAuthApi } from './auth/authApi.js';
 import { createAuthService } from './auth/authService.js';
+import CompaniesPage from './companies/CompaniesPage.jsx';
 import {
   createAuthRefreshCoordinator,
   WebLocksUnavailableError,
@@ -472,20 +473,30 @@ function EmployeeSecurity({ auth, onWebLocksError }) {
 }
 
 function Shell({ session, auth, onLogout, logoutBusy, logoutError, onWebLocksError }) {
-  const [section, setSection] = useState('workspace');
+  const [section, setSection] = useState('companies');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const employee = session.user.role !== 'Admin';
   return (
-    <div className="app-shell">
+    <div className={`app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
       <aside className="app-sidebar">
         <Brand />
+        <button
+          className="sidebar-collapse-button"
+          type="button"
+          aria-label={sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'}
+          aria-expanded={!sidebarCollapsed}
+          onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
+        >
+          {sidebarCollapsed ? '»' : '«'}
+        </button>
         <p className="nav-caption">Workspace</p>
         <nav aria-label="Main navigation">
           <button
-            className={`nav-item${section === 'workspace' ? ' active' : ''}`}
+            className={`nav-item${section === 'companies' ? ' active' : ''}`}
             type="button"
-            onClick={() => setSection('workspace')}
+            onClick={() => setSection('companies')}
           >
-            <span aria-hidden="true">⌂</span> Overview
+            <span aria-hidden="true">▦</span> Companies
           </button>
           {employee && (
             <button
@@ -518,7 +529,7 @@ function Shell({ session, auth, onLogout, logoutBusy, logoutError, onWebLocksErr
       </aside>
       <main className="app-main">
         <header className="app-topbar">
-          <p>{section === 'security' ? 'Account security' : 'Workspace'}</p>
+          <p>{section === 'security' ? 'Account security' : 'Workspace / Companies'}</p>
           <div className="topbar-user">
             <span>{session.user.email}</span>
             <span className="role-pill">{session.user.role}</span>
@@ -537,23 +548,7 @@ function Shell({ session, auth, onLogout, logoutBusy, logoutError, onWebLocksErr
               <EmployeeSecurity auth={auth} onWebLocksError={onWebLocksError} />
             </section>
           ) : (
-            <section className="welcome-card">
-              <div className="welcome-symbol" aria-hidden="true">
-                M
-              </div>
-              <p className="kicker">MARKETPULSE WORKSPACE</p>
-              <h1>You’re signed in.</h1>
-              <p>
-                Your account and security settings are ready. Workspace modules will appear here as
-                they become available.
-              </p>
-              <div className="identity-summary">
-                <span>Signed in as</span>
-                <strong>{session.user.email}</strong>
-                <span>Role</span>
-                <strong>{session.user.role}</strong>
-              </div>
-            </section>
+            <CompaniesPage auth={auth} user={session.user} />
           )}
         </div>
       </main>

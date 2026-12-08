@@ -120,6 +120,17 @@ export function createAuthService({ api, coordinator, now = () => Date.now() }) 
     },
     snapshot,
     restore,
+    async request(path, options = {}) {
+      if (!session) throw new AuthApiError(401, 'UNAUTHENTICATED');
+      try {
+        return await api.request(path, { ...options, accessToken: session.accessToken });
+      } catch (error) {
+        if (!(error instanceof AuthApiError) || error.status !== 401) throw error;
+        const refreshed = await refresh({ force: true });
+        if (!refreshed || !session) throw error;
+        return api.request(path, { ...options, accessToken: session.accessToken });
+      }
+    },
     async login(email, password) {
       return coordinator.withLock(async () => {
         const response = await api.login(email, password);

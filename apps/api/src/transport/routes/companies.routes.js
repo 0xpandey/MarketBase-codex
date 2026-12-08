@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import {
   CompanyAssignmentError,
+  CompanyLifecycleConflictError,
   CompanyVersionConflictError,
   DuplicateCompanyCandidatesError,
 } from '../../modules/companies/index.js';
@@ -69,6 +70,7 @@ const historyQuerySchema = z
       .optional(),
   })
   .strict();
+const lifecycleSchema = z.object({ expectedRevision: z.number().int().min(1) }).strict();
 const listSchema = z
   .object({
     page: z
@@ -88,6 +90,7 @@ const listSchema = z
       .string()
       .regex(/^[a-f\d]{24}$/iu)
       .optional(),
+    archiveStatus: z.enum(['active', 'archived', 'all']).optional(),
     sortBy: z.enum(['name', 'createdAt', 'status', 'size', 'industry']).optional(),
     sortOrder: z.enum(['asc', 'desc']).optional(),
   })
@@ -111,12 +114,14 @@ function serialize(company, marketing = false) {
   const result = { ...company, _id: String(company._id) };
   delete result.normalizedName;
   delete result.normalizedDomain;
+  delete result.archivedById;
   if (result.assignedRepId) result.assignedRepId = String(result.assignedRepId);
   if (result.createdById) result.createdById = String(result.createdById);
   if (marketing) {
     delete result.assignedRepId;
     delete result.createdById;
     delete result.revision;
+    delete result.archivedAt;
   }
   return result;
 }
@@ -173,6 +178,10 @@ export function createCompaniesRouter({ authRuntime, companiesRuntime }) {
       if (error instanceof CompanyVersionConflictError)
         return sendJson(response, 409, {
           error: { code: 'VERSION_CONFLICT', message: error.message },
+        });
+      if (error instanceof CompanyLifecycleConflictError)
+        return sendJson(response, 409, {
+          error: { code: 'INVALID_LIFECYCLE_STATE', message: error.message },
         });
       if (error instanceof DuplicateCompanyCandidatesError)
         return sendJson(response, 409, {
@@ -234,6 +243,74 @@ export function createCompaniesRouter({ authRuntime, companiesRuntime }) {
       return next(error);
     }
   });
+  router.get('/:companyId/lifecycle-history', async (request, response, next) => {
+    if (request.auth.role === 'Marketing Manager') return denied(response);
+    if (!/^[a-f\d]{24}$/iu.test(request.params.companyId)) return invalid(response);
+    const parsed = historyQuerySchema.safeParse(request.query);
+    const page = Number(parsed.data?.page ?? 1);
+    const limit = Number(parsed.data?.limit ?? 20);
+    if (!parsed.success || page > 1_000_000 || limit > 100) return invalid(response);
+    try {
+      const result = await companiesRuntime.lifecycleHistory({
+        companyId: request.params.companyId,
+        actor: request.auth,
+        page,
+        limit,
+      });
+      if (!result)
+        return sendJson(response, 404, {
+          error: { code: 'NOT_FOUND', message: 'Company not found.' },
+        });
+      return sendJson(response, 200, {
+        data: { history: result.items },
+        meta: { pagination: result.pagination },
+      });
+    } catch (error) {
+      return next(error);
+    }
+  });
+  router.get('/sales-representatives', async (request, response, next) => {
+    if (!['Admin', 'Sales Manager'].includes(request.auth.role)) return denied(response);
+    try {
+      const representatives = await companiesRuntime.listSalesRepresentatives();
+      return sendJson(response, 200, { data: { representatives } });
+    } catch (error) {
+      return next(error);
+    }
+  });
+  for (const [path, operation] of [
+    ['archive', 'archive'],
+    ['reactivation', 'reactivate'],
+  ]) {
+    router.post(`/:companyId/${path}`, async (request, response, next) => {
+      if (!['Admin', 'Sales Manager'].includes(request.auth.role)) return denied(response);
+      if (!/^[a-f\d]{24}$/iu.test(request.params.companyId)) return invalid(response);
+      const parsed = lifecycleSchema.safeParse(request.body ?? {});
+      if (!parsed.success) return invalid(response);
+      try {
+        const company = await companiesRuntime[operation]({
+          companyId: request.params.companyId,
+          expectedRevision: parsed.data.expectedRevision,
+          actor: request.auth,
+        });
+        if (!company)
+          return sendJson(response, 404, {
+            error: { code: 'NOT_FOUND', message: 'Company not found.' },
+          });
+        return sendJson(response, 200, { data: { company: serialize(company) } });
+      } catch (error) {
+        if (error instanceof CompanyVersionConflictError)
+          return sendJson(response, 409, {
+            error: { code: 'VERSION_CONFLICT', message: error.message },
+          });
+        if (error instanceof CompanyLifecycleConflictError)
+          return sendJson(response, 409, {
+            error: { code: 'INVALID_LIFECYCLE_STATE', message: error.message },
+          });
+        return next(error);
+      }
+    });
+  }
   router.get('/', async (request, response, next) => {
     const parsed = listSchema.safeParse(request.query);
     if (
@@ -242,6 +319,12 @@ export function createCompaniesRouter({ authRuntime, companiesRuntime }) {
       Number(parsed.data?.page ?? 1) > 1_000_000
     )
       return invalid(response);
+    if (
+      parsed.data?.archiveStatus &&
+      parsed.data.archiveStatus !== 'active' &&
+      !['Admin', 'Sales Manager'].includes(request.auth.role)
+    )
+      return denied(response);
     if (parsed.data?.assignedRepId && !['Admin', 'Sales Manager'].includes(request.auth.role))
       return denied(response);
     try {

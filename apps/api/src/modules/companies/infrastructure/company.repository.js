@@ -23,14 +23,14 @@ export function createCompanyRepository(model = Company) {
       const update = { $set: changes, $inc: { revision: 1 } };
       if (unset) update.$unset = unset;
       return model.findOneAndUpdate(
-        { _id: companyId, ...scope, revision: expectedRevision },
+        { _id: companyId, ...scope, revision: expectedRevision, archivedAt: null },
         update,
         { returnDocument: 'after', runValidators: true },
       );
     },
     async assign({ companyId, scope, expectedRevision, assignedRepId, session }) {
       return model.findOneAndUpdate(
-        { _id: companyId, ...scope, revision: expectedRevision },
+        { _id: companyId, ...scope, revision: expectedRevision, archivedAt: null },
         { $set: { assignedRepId }, $inc: { revision: 1 } },
         { returnDocument: 'after', runValidators: true, session },
       );
@@ -46,6 +46,20 @@ export function createCompanyRepository(model = Company) {
         .findOne({ _id: companyId, ...scope })
         .select('+normalizedName +normalizedDomain')
         .lean();
+    },
+    async archive({ companyId, expectedRevision, actorId, archivedAt, session }) {
+      return model.findOneAndUpdate(
+        { _id: companyId, revision: expectedRevision, archivedAt: null },
+        { $set: { archivedAt, archivedById: actorId }, $inc: { revision: 1 } },
+        { returnDocument: 'after', runValidators: true, session },
+      );
+    },
+    async reactivate({ companyId, expectedRevision, session }) {
+      return model.findOneAndUpdate(
+        { _id: companyId, revision: expectedRevision, archivedAt: { $ne: null } },
+        { $set: { archivedAt: null, archivedById: null }, $inc: { revision: 1 } },
+        { returnDocument: 'after', runValidators: true, session },
+      );
     },
     async setRevisionIfMissing(companyId) {
       return model.updateOne(

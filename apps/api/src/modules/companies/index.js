@@ -1,5 +1,6 @@
 export {
   CompanyAssignmentError,
+  CompanyLifecycleConflictError,
   CompanyVersionConflictError,
   DuplicateCompanyCandidatesError,
   createCompaniesService,

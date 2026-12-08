@@ -6,5 +6,8 @@ export function createEmployeeDirectory({ users }) {
     async getSafeUserProjections(userIds) {
       return users.findSafeProjections(userIds);
     },
+    async listActiveSalesRepresentatives() {
+      return users.findActiveSalesRepresentatives();
+    },
   });
 }

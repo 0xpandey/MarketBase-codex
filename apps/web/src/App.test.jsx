@@ -130,6 +130,13 @@ function startApi({
           },
         },
       });
+    if (url.includes('/companies/sales-representatives'))
+      return jsonResponse(200, { data: { representatives: [] } });
+    if (url.includes('/companies'))
+      return jsonResponse(200, {
+        data: { companies: [] },
+        meta: { pagination: { total: 0, pages: 1, page: 1, limit: 20 } },
+      });
     if (url.endsWith('/auth/logout')) return logout ? logout(options) : jsonResponse(204);
     throw new Error(`Unexpected API request: ${url}`);
   });
@@ -193,7 +200,7 @@ describe('MarketPulse authentication application', () => {
     fireEvent.change(screen.getByLabelText(/^password$/i), { target: { value: 'password-value' } });
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
 
-    expect(await screen.findByRole('heading', { name: /you’re signed in/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /companies/i })).toBeInTheDocument();
     expect(screen.getAllByText('employee@example.test').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Sales Representative')).not.toHaveLength(0);
     expect(calls.some(({ url }) => url.endsWith('/auth/csrf'))).toBe(true);
@@ -203,7 +210,7 @@ describe('MarketPulse authentication application', () => {
   it('restores the session identity from /auth/me after refresh', async () => {
     const calls = startApi({ restore: true, role: 'Marketing Manager' });
     render(<App />);
-    expect(await screen.findByRole('heading', { name: /you’re signed in/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /companies/i })).toBeInTheDocument();
     expect(await screen.findAllByText('Marketing Manager')).not.toHaveLength(0);
     expect(
       calls.some(
@@ -247,7 +254,7 @@ describe('MarketPulse authentication application', () => {
       'enrollment-verification-challenge',
     );
     fireEvent.click(screen.getByRole('button', { name: /i’ve saved these codes/i }));
-    expect(await screen.findByRole('heading', { name: /you’re signed in/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /companies/i })).toBeInTheDocument();
   });
 
   it('clears recovery codes after same-tab logout', async () => {
@@ -261,7 +268,7 @@ describe('MarketPulse authentication application', () => {
     render(<App />);
     await enrollAdminAndShowRecoveryCodes();
     fireEvent.click(screen.getByRole('button', { name: /saved these codes/i }));
-    await screen.findByRole('heading', { name: /signed in/i });
+    await screen.findByRole('heading', { name: /companies/i });
     fireEvent.click(screen.getByRole('button', { name: /sign out/i }));
     await screen.findByRole('heading', { name: /welcome back/i });
     expect(screen.queryByText('safe-a')).not.toBeInTheDocument();
@@ -308,7 +315,7 @@ describe('MarketPulse authentication application', () => {
       target: { value: 'recovery-one' },
     });
     fireEvent.click(screen.getByRole('button', { name: /verify and continue/i }));
-    expect(await screen.findByRole('heading', { name: /you’re signed in/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /companies/i })).toBeInTheDocument();
   });
 
   it('shows role-aware security navigation and logs out with a CSRF header', async () => {
@@ -320,7 +327,7 @@ describe('MarketPulse authentication application', () => {
     });
     fireEvent.change(screen.getByLabelText(/^password$/i), { target: { value: 'password-value' } });
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
-    await screen.findByRole('heading', { name: /you’re signed in/i });
+    await screen.findByRole('heading', { name: /companies/i });
     fireEvent.click(screen.getByRole('button', { name: /security/i }));
     expect(
       await screen.findByRole('heading', { name: /protect your account/i }),

@@ -22,6 +22,13 @@ export class CompanyAssignmentError extends Error {
   }
 }
 
+export class CompanyLifecycleConflictError extends Error {
+  constructor() {
+    super('The company lifecycle state has changed. Refresh the record and try again.');
+    this.name = 'CompanyLifecycleConflictError';
+  }
+}
+
 function scopeFor(actor) {
   return actor.role === 'Sales Representative' ? { assignedRepId: actor.userId } : {};
 }
@@ -29,6 +36,7 @@ function scopeFor(actor) {
 export function createCompaniesService({
   companies,
   ownershipEvents,
+  lifecycleEvents,
   employeeDirectory,
   withTransaction,
 }) {
@@ -83,8 +91,14 @@ export function createCompaniesService({
       });
       return created;
     },
+    async listSalesRepresentatives() {
+      return employeeDirectory.listActiveSalesRepresentatives();
+    },
     async update({ companyId, input, actor }) {
       const scope = scopeFor(actor);
+      const current = await companies.findForUpdate(companyId, scope);
+      if (!current) return null;
+      if (current.archivedAt) throw new CompanyLifecycleConflictError();
       const changes = {};
       let duplicateFieldsChanged = false;
       if (Object.hasOwn(input, 'name')) {
@@ -109,8 +123,6 @@ export function createCompaniesService({
           if (Object.hasOwn(input.location, key)) changes[`location.${key}`] = input.location[key];
 
       if (duplicateFieldsChanged) {
-        const current = await companies.findForUpdate(companyId, scope);
-        if (!current) return null;
         const normalizedName = changes.normalizedName ?? current.normalizedName;
         const normalizedDomain = Object.hasOwn(changes, 'normalizedDomain')
           ? changes.normalizedDomain
@@ -134,7 +146,9 @@ export function createCompaniesService({
         unset: changes.$unset,
       });
       if (company) return company;
-      if (!(await companies.findForUpdate(companyId, scope))) return null;
+      const latest = await companies.findForUpdate(companyId, scope);
+      if (!latest) return null;
+      if (latest.archivedAt) throw new CompanyLifecycleConflictError();
       throw new CompanyVersionConflictError();
     },
     async reassign({ companyId, assignedRepId, expectedRevision, reason, actor }) {
@@ -145,6 +159,7 @@ export function createCompaniesService({
         const current = await companies.findByIdInSession(companyId, scope, session);
         if (!current) return null;
         if (current.revision !== expectedRevision) throw new CompanyVersionConflictError();
+        if (current.archivedAt) throw new CompanyLifecycleConflictError();
         if (!/^[a-f\d]{24}$/iu.test(String(assignedRepId)))
           throw new CompanyAssignmentError(
             'assignedRepId must identify an active Sales Representative.',
@@ -174,6 +189,54 @@ export function createCompaniesService({
             reason: reason.trim(),
             performedById: actor.userId,
             createdAt: new Date(),
+          },
+          session,
+        );
+        return updated;
+      });
+    },
+    async archive({ companyId, expectedRevision, actor }) {
+      return withTransaction(async (session) => {
+        const current = await companies.findByIdInSession(companyId, {}, session);
+        if (!current) return null;
+        if (current.revision !== expectedRevision) throw new CompanyVersionConflictError();
+        if (current.archivedAt) throw new CompanyLifecycleConflictError();
+        const archivedAt = new Date();
+        const updated = await companies.archive({
+          companyId,
+          expectedRevision,
+          actorId: actor.userId,
+          archivedAt,
+          session,
+        });
+        if (!updated) throw new CompanyVersionConflictError();
+        await lifecycleEvents.append(
+          {
+            companyId,
+            eventType: 'ARCHIVED',
+            performedById: actor.userId,
+            createdAt: archivedAt,
+          },
+          session,
+        );
+        return updated;
+      });
+    },
+    async reactivate({ companyId, expectedRevision, actor }) {
+      return withTransaction(async (session) => {
+        const current = await companies.findByIdInSession(companyId, {}, session);
+        if (!current) return null;
+        if (current.revision !== expectedRevision) throw new CompanyVersionConflictError();
+        if (!current.archivedAt) throw new CompanyLifecycleConflictError();
+        const reactivatedAt = new Date();
+        const updated = await companies.reactivate({ companyId, expectedRevision, session });
+        if (!updated) throw new CompanyVersionConflictError();
+        await lifecycleEvents.append(
+          {
+            companyId,
+            eventType: 'REACTIVATED',
+            performedById: actor.userId,
+            createdAt: reactivatedAt,
           },
           session,
         );
@@ -210,8 +273,31 @@ export function createCompaniesService({
         pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
       };
     },
+    async lifecycleHistory({ companyId, actor, page, limit }) {
+      const company = await companies.findById(companyId, scopeFor(actor));
+      if (!company) return null;
+      const skip = (page - 1) * limit;
+      const [events, total] = await Promise.all([
+        lifecycleEvents.readForCompany({ companyId, skip, limit }),
+        lifecycleEvents.countForCompany(companyId),
+      ]);
+      const userIds = [...new Set(events.map((event) => String(event.performedById)))];
+      const users = await employeeDirectory.getSafeUserProjections(userIds);
+      const byId = new Map(users.map((user) => [user.id, user]));
+      return {
+        items: events.map((event) => ({
+          eventType: event.eventType,
+          performedBy: byId.get(String(event.performedById)) ?? { id: String(event.performedById) },
+          createdAt: event.createdAt,
+        })),
+        pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+      };
+    },
     async list({ query, actor }) {
       const filter = actor.role === 'Sales Representative' ? { assignedRepId: actor.userId } : {};
+      const archiveStatus = query.archiveStatus ?? 'active';
+      if (archiveStatus === 'active') filter.archivedAt = null;
+      if (archiveStatus === 'archived') filter.archivedAt = { $ne: null };
       for (const key of ['status', 'size', 'industry'])
         if (query[key] !== undefined) filter[key] = query[key];
       if (query.country !== undefined) filter['location.country'] = query.country;

@@ -7,6 +7,7 @@ import { env } from '../../../config/env.js';
 import { createCompaniesRuntime } from '../index.js';
 import { Company } from './company.model.js';
 import { CompanyOwnershipEvent } from './companyOwnershipEvent.model.js';
+import { CompanyLifecycleEvent } from './companyLifecycleEvent.model.js';
 import { User } from '../../identity/infrastructure/user.model.js';
 import { userRepository } from '../../identity/infrastructure/user.repository.js';
 import { createEmployeeDirectory } from '../../identity/application/employeeDirectory.js';
@@ -18,6 +19,7 @@ import {
   companyOwnershipEventRepository,
   createCompanyOwnershipEventRepository,
 } from './companyOwnershipEvent.repository.js';
+import { companyLifecycleEventRepository } from './companyLifecycleEvent.repository.js';
 import { withDatabaseTransaction } from '../../../infrastructure/database/transactions.js';
 
 const testUri = new URL(env.MONGODB_URI);
@@ -71,6 +73,7 @@ function createCompaniesAppWithRepository(companies) {
   const runtime = createCompaniesService({
     companies,
     ownershipEvents: companyOwnershipEventRepository,
+    lifecycleEvents: companyLifecycleEventRepository,
     employeeDirectory: authRuntime.employeeDirectory,
     withTransaction: withDatabaseTransaction,
   });
@@ -109,11 +112,17 @@ describe('Companies API MongoDB integration', () => {
   beforeAll(async () => {
     await mongoose.connect(testUri.toString(), { serverSelectionTimeoutMS: 3000 });
     connected = true;
-    await Promise.all([Company.init(), CompanyOwnershipEvent.init(), User.init()]);
+    await Promise.all([
+      Company.init(),
+      CompanyOwnershipEvent.init(),
+      CompanyLifecycleEvent.init(),
+      User.init(),
+    ]);
   });
   beforeEach(async () => {
     await Company.deleteMany({});
     await CompanyOwnershipEvent.deleteMany({});
+    await CompanyLifecycleEvent.deleteMany({});
     await User.deleteMany({});
     for (const role of [
       'Admin',
@@ -134,6 +143,7 @@ describe('Companies API MongoDB integration', () => {
     await Promise.all([
       Company.deleteMany({}),
       CompanyOwnershipEvent.deleteMany({}),
+      CompanyLifecycleEvent.deleteMany({}),
       User.deleteMany({}),
     ]);
   });
@@ -525,6 +535,153 @@ describe('Companies API MongoDB integration', () => {
       message: 'Company not found.',
     });
     expect(own.assignedRepId.toString()).toBe(String(people['Sales Representative']));
+  });
+
+  it('archives and reactivates with revisioned lifecycle history and consistent visibility', async () => {
+    const company = await createCompany('Lifecycle Company', people['Sales Representative'], {
+      normalizedName: 'lifecycle company',
+    });
+    const archived = await request(app)
+      .post(`/api/v1/companies/${company.id}/archive`)
+      .set('Authorization', as('Sales Manager'))
+      .send({ expectedRevision: 1 });
+    expect(archived.status).toBe(200);
+    expect(archived.body.data.company).toMatchObject({ revision: 2 });
+    expect(archived.body.data.company.archivedAt).toBeTruthy();
+    expect(archived.body.data.company).not.toHaveProperty('archivedById');
+    const persistedArchived = await Company.findById(company._id).lean();
+    expect(String(persistedArchived.archivedById)).toBe(String(people['Sales Manager']));
+    expect(persistedArchived.revision).toBe(2);
+
+    expect(
+      (await request(app).get('/api/v1/companies').set('Authorization', as('Admin'))).body.data
+        .companies,
+    ).toEqual([]);
+    const archivedList = await request(app)
+      .get('/api/v1/companies')
+      .set('Authorization', as('Admin'))
+      .query({ archiveStatus: 'archived' });
+    expect(archivedList.body.data.companies.map(({ _id }) => _id)).toEqual([String(company._id)]);
+    const allList = await request(app)
+      .get('/api/v1/companies')
+      .set('Authorization', as('Sales Manager'))
+      .query({ archiveStatus: 'all' });
+    expect(allList.body.data.companies).toHaveLength(1);
+    expect(
+      (
+        await request(app)
+          .get(`/api/v1/companies/${company.id}`)
+          .set('Authorization', as('Sales Representative'))
+      ).status,
+    ).toBe(200);
+
+    const firstEvent = await CompanyLifecycleEvent.findOne({ companyId: company._id }).lean();
+    expect(firstEvent).toMatchObject({
+      eventType: 'ARCHIVED',
+      performedById: people['Sales Manager'],
+      createdAt: persistedArchived.archivedAt,
+    });
+    const lifecycleHistory = await request(app)
+      .get(`/api/v1/companies/${company.id}/lifecycle-history`)
+      .set('Authorization', as('Sales Representative'));
+    expect(lifecycleHistory.status).toBe(200);
+    expect(lifecycleHistory.body.data.history).toMatchObject([
+      {
+        eventType: 'ARCHIVED',
+        performedBy: { id: String(people['Sales Manager']), role: 'Sales Manager' },
+      },
+    ]);
+    await expect(
+      request(app)
+        .patch(`/api/v1/companies/${company.id}`)
+        .set('Authorization', as('Admin'))
+        .send({ expectedRevision: 2, status: 'Inactive' }),
+    ).resolves.toMatchObject({ status: 409, body: { error: { code: 'INVALID_LIFECYCLE_STATE' } } });
+    const repeatedArchive = await request(app)
+      .post(`/api/v1/companies/${company.id}/archive`)
+      .set('Authorization', as('Admin'))
+      .send({ expectedRevision: 2 });
+    expect(repeatedArchive.status).toBe(409);
+    expect(repeatedArchive.body.error.code).toBe('INVALID_LIFECYCLE_STATE');
+    expect(await CompanyLifecycleEvent.countDocuments({ companyId: company._id })).toBe(1);
+
+    const reactivated = await request(app)
+      .post(`/api/v1/companies/${company.id}/reactivation`)
+      .set('Authorization', as('Admin'))
+      .send({ expectedRevision: 2 });
+    expect(reactivated.status).toBe(200);
+    expect(reactivated.body.data.company).toMatchObject({ revision: 3, archivedAt: null });
+    expect((await Company.findById(company._id).lean()).archivedAt).toBeNull();
+    expect(
+      (await request(app).get('/api/v1/companies').set('Authorization', as('Admin'))).body.data
+        .companies,
+    ).toHaveLength(1);
+    expect(
+      (
+        await request(app)
+          .get('/api/v1/companies')
+          .set('Authorization', as('Admin'))
+          .query({ archiveStatus: 'archived' })
+      ).body.data.companies,
+    ).toEqual([]);
+    expect(
+      await CompanyLifecycleEvent.find({ companyId: company._id }).sort({ createdAt: 1 }).lean(),
+    ).toMatchObject([
+      { eventType: 'ARCHIVED', performedById: people['Sales Manager'] },
+      { eventType: 'REACTIVATED', performedById: people.Admin },
+    ]);
+  });
+
+  it('restricts archive/reactivation and representative-selector access to Admin and Sales Managers', async () => {
+    const company = await createCompany('Lifecycle authorization');
+    for (const role of ['Sales Representative', 'Marketing Manager']) {
+      const archived = await request(app)
+        .post(`/api/v1/companies/${company.id}/archive`)
+        .set('Authorization', as(role))
+        .send({ expectedRevision: 1 });
+      expect(archived.status, `${role} archive`).toBe(403);
+      const reactivated = await request(app)
+        .post(`/api/v1/companies/${company.id}/reactivation`)
+        .set('Authorization', as(role))
+        .send({ expectedRevision: 1 });
+      expect(reactivated.status, `${role} reactivate`).toBe(403);
+      expect(
+        (
+          await request(app)
+            .get('/api/v1/companies/sales-representatives')
+            .set('Authorization', as(role))
+        ).status,
+      ).toBe(403);
+      expect(
+        (
+          await request(app)
+            .get('/api/v1/companies')
+            .query({ archiveStatus: 'all' })
+            .set('Authorization', as(role))
+        ).status,
+      ).toBe(403);
+    }
+    const representatives = await request(app)
+      .get('/api/v1/companies/sales-representatives')
+      .set('Authorization', as('Admin'));
+    expect(representatives.status).toBe(200);
+    expect(representatives.body.data.representatives).toEqual(
+      expect.arrayContaining([
+        { id: String(people['Sales Representative']), email: 'sales.representative@example.test' },
+        {
+          id: String(people['Second Representative']),
+          email: 'second.representative@example.test',
+        },
+      ]),
+    );
+    expect(representatives.body.data.representatives).toHaveLength(2);
+    expect(
+      (
+        await request(app)
+          .delete(`/api/v1/companies/${company.id}`)
+          .set('Authorization', as('Admin'))
+      ).status,
+    ).toBe(404);
   });
 
   it('returns only Marketing Manager profile fields on list and detail', async () => {

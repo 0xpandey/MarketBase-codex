@@ -2,7 +2,7 @@
 
 ## 1. Status and API overview
 
-This document records the API contract and distinguishes implemented behavior from proposed or deferred behavior. Authentication endpoints and the Companies foundation are implemented in this checkout; the remaining designs below are proposals, not claims of implementation.
+This document records the API contract and distinguishes implemented behavior from proposed or deferred behavior. Authentication endpoints and the Companies module are implemented in this checkout; the remaining designs below are proposals, not claims of implementation.
 
 The approved API boundary is a JavaScript Node.js/Express backend exposing a versioned REST API under `/api/v1`, documented with OpenAPI 3.0 / Swagger. The React/Vite client communicates with it using HTTP and Axios; authenticated realtime notification delivery uses Socket.IO as described in Section 10. The API runs inside the single-deployment Modular Monolith, not as a separate service per module.
 
@@ -285,10 +285,16 @@ The proposed authentication/session endpoints and access expectations are listed
 | `GET` | `/api/v1/companies` | List/search/filter accessible companies. | Admin and Sales Manager all; Sales Representative assigned records; Marketing Manager profile fields without ownership metadata. | **Implemented (Task 07A)**; page pagination and query schema in Section 3 |
 | `POST` | `/api/v1/companies` | Create company and return duplicate candidates for human review. | Admin, Sales Manager, Sales Representative; Marketing Manager denied. | **Implemented (Task 07A)**; fields, assignment rules, and conflict response in Section 3 |
 | `GET` | `/api/v1/companies/{companyId}` | Read company profile under record scope. | Admin/Sales Manager all; Sales Representative assigned records; Marketing Manager profile projection. | **Implemented (Task 07A)** |
-| `PATCH` | `/api/v1/companies/{companyId}` | Update permitted company fields. | Not implemented; authorization and fields remain for a later task. | Unimplemented |
-| `POST` | `/api/v1/companies/{companyId}/reassignments` | Reassign company and record actor/time/reason/owner history. | Not implemented; existing Leads must remain unchanged when later implemented. | Unimplemented |
-| `POST` | `/api/v1/companies/{companyId}/archive` | Archive company without erasing dependencies/history. | Not implemented. | Unimplemented |
-| `POST` | `/api/v1/companies/{companyId}/reactivation` | Reactivate archived company. | Not implemented. | Unimplemented |
+| `PATCH` | `/api/v1/companies/{companyId}` | Update permitted company fields with `expectedRevision`. | Admin/Sales Manager all workspace companies; Sales Representative assigned only; Marketing Manager denied. | **Implemented (Task 07B1)** |
+| `PATCH` | `/api/v1/companies/{companyId}/assignment` | Reassign company and append ownership history in a transaction. | Admin/Sales Manager only; existing leads are not modified. | **Implemented (Task 07B1)** |
+| `GET` | `/api/v1/companies/{companyId}/ownership-history` | Read immutable, paginated ownership history. | Admin/Sales Manager any workspace company; assigned Sales Representative; Marketing Manager denied. | **Implemented (Task 07B1)** |
+| `GET` | `/api/v1/companies/{companyId}/lifecycle-history` | Read immutable archive/reactivation events. | Admin/Sales Manager any workspace company; assigned Sales Representative; Marketing Manager denied. | **Implemented (Task 07-Final)** |
+| `GET` | `/api/v1/companies/sales-representatives` | List active representative IDs and emails for assignment controls. | Admin/Sales Manager only. | **Implemented (Task 07-Final)** |
+| `POST` | `/api/v1/companies/{companyId}/archive` | Archive company and append lifecycle audit event atomically. | Admin/Sales Manager only. Requires `expectedRevision`. | **Implemented (Task 07-Final)** |
+| `POST` | `/api/v1/companies/{companyId}/reactivation` | Reactivate company and append lifecycle audit event atomically. | Admin/Sales Manager only. Requires `expectedRevision`. | **Implemented (Task 07-Final)** |
+| `GET` | `/api/v1/companies` (`archiveStatus`) | Filter active (default), archived, or all companies. | Same role/record scope as company list. Archived/all filters are manager-only. | **Implemented (Task 07-Final)** |
+
+Company archive state is separate from the Prospect/Customer/Inactive business status. Archived records remain readable to roles with record access, but profile edits and reassignment are blocked until reactivation. There is no permanent-delete endpoint; dependencies are not currently implemented, and permanent deletion is outside this task.
 
 Company merge is P1 and omitted from this P0 inventory.
 

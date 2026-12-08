@@ -4,7 +4,7 @@
 
 This is an implementation-oriented design derived from [`ARCHITECTURE.md`](../ARCHITECTURE.md), not a report of an existing database. The inspected repository has no application code, Mongoose models, migrations, or database scripts. No schema or index described here should be treated as implemented.
 
-**Task 07B1 implementation note (2026-12):** The repository contains the Task 07A Companies and Identity implementation. The Companies module owns `companies` and `companyOwnershipEvents`; see [API.md](API.md#companies-editing-assignment-and-ownership-history-task-07b1) for live request contracts and controlled history backfill. The rest of this document remains design guidance unless explicitly marked implemented below.
+**Task 07 implementation note (2026-12):** The Companies module owns `companies`, `companyOwnershipEvents`, and `companyLifecycleEvents`; see [API.md](API.md#companies-editing-assignment-and-ownership-history-task-07b1) for live request contracts and controlled history backfill. Company lifecycle actions and their immutable audit events commit in the same MongoDB transaction. The rest of this document remains design guidance unless explicitly marked implemented below.
 
 To distinguish decisions from design proposals:
 
@@ -33,6 +33,8 @@ The following nine collections are approved. Field names below are illustrative 
 The Company Mongoose model includes integer `revision` (default 1) for atomic optimistic concurrency. Update and assignment operations compare `expectedRevision` in the database write and increment revision in the same write. No standalone revision index is used because company updates identify documents by `_id` and revision is only a compare-and-swap condition.
 
 The supporting `companyOwnershipEvents` collection is append/read only in the Companies repository. Its fields are `companyId`, nullable `previousRepId`, `newRepId`, `eventType` (`INITIAL_ASSIGNMENT` or `REASSIGNMENT`), optional-on-initial but required-on-reassignment `reason`, `performedById`, and immutable `createdAt`. Indexes enforce one initial assignment event per company and support stable chronological reads using `(companyId, createdAt, _id)`. Creation and reassignment pair company writes and history append in MongoDB transactions. The controlled backfill command is `npm run companies:ownership-backfill --workspace=@marketpulse/api`; see API documentation for dry-run/apply syntax.
+
+Task 07-Final adds nullable `archivedAt` and `archivedById` fields to `companies`, indexed by `archivedAt`, and the append-only `companyLifecycleEvents` collection. Lifecycle event records contain immutable `companyId`, `eventType` (`ARCHIVED` or `REACTIVATED`), `performedById`, and `createdAt`, with a `(companyId, createdAt, _id)` history index. Archive/reactivation compare the expected company revision, update the company revision once, and append the corresponding event in one MongoDB transaction.
 
 ### 3.1 `users` — Identity and User Management
 

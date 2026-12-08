@@ -1,9 +1,10 @@
 export class AuthApiError extends Error {
-  constructor(status, code) {
+  constructor(status, code, data) {
     super('The authentication request could not be completed.');
     this.name = 'AuthApiError';
     this.status = status;
     this.code = code;
+    this.data = data;
   }
 }
 
@@ -29,12 +30,13 @@ export function createAuthApi({
     if (response.status === 204) return undefined;
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new AuthApiError(response.status, payload?.error?.code);
+      throw new AuthApiError(response.status, payload?.error?.code, payload?.data);
     }
-    return payload?.data;
+    return payload?.data && payload?.meta ? { ...payload.data, meta: payload.meta } : payload?.data;
   }
 
   return Object.freeze({
+    request,
     bootstrapCsrf: () => request('/auth/csrf'),
     login: (email, password) =>
       request('/auth/login', { method: 'POST', body: { email, password } }),
