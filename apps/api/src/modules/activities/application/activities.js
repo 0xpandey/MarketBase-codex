@@ -1,3 +1,5 @@
+import { deriveBuyingIntent } from './websiteEngagement.js';
+
 const managerRoles = ['Admin', 'Sales Manager'];
 export class ActivityVersionConflictError extends Error {
   constructor() {
@@ -123,6 +125,57 @@ export function createActivitiesService({
   }
   return Object.freeze({
     list,
+    async marketingFeed({ actor, page = 1, limit = 20 }) {
+      if (!['Admin', 'Marketing Manager'].includes(actor.role))
+        throw new ActivityAccessDeniedError();
+      const [items, total, anonymousEvents, associatedEvents] = await Promise.all([
+        activities.listWebsiteEvents({ filter: {}, skip: (page - 1) * limit, limit }),
+        activities.countWebsiteEvents({}),
+        activities.countWebsiteEvents({ companyId: null }),
+        activities.countWebsiteEvents({ companyId: { $ne: null } }),
+      ]);
+      return {
+        items,
+        total,
+        anonymousEvents,
+        associatedEvents,
+        page,
+        limit,
+      };
+    },
+    async intentForCompany({ companyId, actor }) {
+      if (
+        !['Admin', 'Sales Manager', 'Sales Representative', 'Marketing Manager'].includes(
+          actor.role,
+        )
+      )
+        throw new ActivityAccessDeniedError();
+      const company = await companies.getAccessibleCompany({ companyId, actor });
+      if (!company) return null;
+      const evidence = await activities.websiteIntentSignals(companyId);
+      if (!evidence.length)
+        return { known: false, score: null, classification: null, evidence: [] };
+      return { known: true, ...deriveBuyingIntent(evidence) };
+    },
+    async associateWebsiteVisitor({ visitorKeyHash, companyId, contactId, actor, session }) {
+      if (!['Admin', 'Sales Manager'].includes(actor.role)) throw new ActivityAccessDeniedError();
+      if (typeof visitorKeyHash !== 'string' || !/^[a-f\d]{64}$/iu.test(visitorKeyHash))
+        throw new ActivityValidationError('A reviewed website visitor is required.');
+      const company = await companies.getAccessibleCompany({ companyId, actor });
+      if (!company || company.archivedAt) return null;
+      if (contactId) {
+        const contact = await contacts.detail({ contactId, actor });
+        if (!contact || contact.archivedAt || String(contact.companyId) !== String(companyId))
+          return null;
+      }
+      const result = await activities.associateVisitorEvents({
+        visitorKeyHash,
+        companyId,
+        contactId: contactId ?? null,
+        session,
+      });
+      return result.modifiedCount ?? 0;
+    },
     async create({ input, actor }) {
       if (!['Admin', 'Sales Manager', 'Sales Representative'].includes(actor.role))
         throw new ActivityAccessDeniedError();

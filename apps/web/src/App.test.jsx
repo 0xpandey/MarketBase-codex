@@ -122,6 +122,22 @@ function startApi({
       });
     if (url.endsWith('/auth/password-resets/complete'))
       return jsonResponse(200, { data: { completed: true } });
+    if (url.includes('/marketing/overview'))
+      return jsonResponse(200, {
+        data: {
+          overview: {
+            engagement: {
+              totalEvents: 0,
+              anonymousEvents: 0,
+              associatedEvents: 0,
+              recent: [],
+              pagination: { totalPages: 1 },
+            },
+            intent: { companies: [], pagination: { totalPages: 1 } },
+            enquiries: { totalEnquiries: 0 },
+          },
+        },
+      });
     if (url.endsWith('/auth/me'))
       return jsonResponse(200, {
         data: {
@@ -398,10 +414,16 @@ describe('MarketPulse authentication application', () => {
         expect(screen.queryByRole('button', { name: /^leads$/i })).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /sales pipeline/i })).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /^activities$/i })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Demo requests' })).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Marketing overview' }));
+        expect(
+          await screen.findByRole('heading', { name: 'Marketing overview' }),
+        ).toBeInTheDocument();
       } else {
         expect(screen.getByRole('button', { name: /^leads$/i })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /sales pipeline/i })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /^activities$/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Demo requests' })).toBeInTheDocument();
       }
     },
   );

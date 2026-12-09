@@ -28,6 +28,16 @@ export function createContactsService({
     return visible;
   }
   return Object.freeze({
+    async findDemoEnquiryCandidates({ email, actor }) {
+      if (!['Admin', 'Sales Manager'].includes(actor.role)) return [];
+      const candidates = await contacts.duplicates(emailKey(email));
+      return candidates.map((candidate) => ({
+        _id: String(candidate._id),
+        companyId: String(candidate.companyId),
+        name: candidate.name,
+        email: candidate.email,
+      }));
+    },
     async list({ companyId, query, actor }) {
       const company = await parent(companyId, actor);
       if (!company) return null;

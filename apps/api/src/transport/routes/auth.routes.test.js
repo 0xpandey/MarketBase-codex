@@ -10,6 +10,8 @@ import { createCredentialService } from '../../modules/identity/infrastructure/c
 const config = {
   NODE_ENV: 'development',
   CORS_ALLOWED_ORIGINS: 'http://localhost:5173',
+  MFA_ENCRYPTION_ACTIVE_KEY_ID: 'test-enquiry-key',
+  MFA_ENCRYPTION_KEYRING: new Map([['test-enquiry-key', Buffer.alloc(32, 7)]]),
 };
 
 function runtime(overrides = {}) {

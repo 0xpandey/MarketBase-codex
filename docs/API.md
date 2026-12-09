@@ -2,9 +2,33 @@
 
 ## 1. Status and API overview
 
-This document records the API contract and distinguishes implemented behavior from proposed or deferred behavior. Authentication, Companies, Contacts, and Leads are implemented in this checkout. Other designs below remain proposals unless marked as implemented.
+This document records the API contract and distinguishes implemented behavior from proposed or deferred behavior. Authentication, Companies, Contacts, Leads, Task 09 manual Activities, and the Task 10 website engagement, demo enquiry, basic campaign, and marketing overview routes are implemented in this checkout. Other designs below remain proposals unless marked as implemented.
 
 The approved API boundary is a JavaScript Node.js/Express backend exposing a versioned REST API under `/api/v1`, documented with OpenAPI 3.0 / Swagger. The React/Vite client communicates with it using HTTP and Axios; authenticated realtime notification delivery uses Socket.IO as described in Section 10. The API runs inside the single-deployment Modular Monolith, not as a separate service per module.
+
+## Task 10: website, demo enquiries, buying intent, campaigns, and marketing
+
+Task 10 is implemented as recorded in [ADR-010](adr/ADR-010-task-10-marketing-intent-website.md). All routes use the existing `{ data, meta? }` or `{ error: { code, message } }` envelope. Public submission and tracking routes are rate-limited and never expose visitor IDs or enquiry PII in responses. A marketing-manager or Admin employee session is required for campaign/marketing views; Admin and Sales Manager review enquiries; Sales Representatives can list/read only enquiries already associated with Companies in their authorized scope.
+
+### Public website events
+
+`POST /api/v1/website/events` is public, strictly validates event ID, first-party visitor/session UUIDs, and `consent: true`, and accepts only Homepage, Product page, Pricing page, and Brochure download. Repeat visit is derived by the backend; Contact form is recorded only by the accepted enquiry flow. Client scores, company/contact IDs, and event types outside the allowlist are rejected. Event IDs and one-event-per-visitor/session/type uniqueness prevent repeated scoring. The limit is 120 events per IP per minute. Success is `202 { "data": { "accepted": true, "duplicate": false } }`; an idempotent retry returns 200 with `duplicate: true`.
+
+Only after a visitor opts in may the browser store random first-party identifiers (visitor lifetime 90 days; new session after 30 minutes idle). Reject and accept are equally available. Withdrawal deletes these identifiers. No fingerprinting, IP identity, third-party tracker, or retroactive event is allowed. No TTL deletion is implemented. Website event retention target is 180 days; public collection is for controlled local/demo use only pending production privacy and deletion controls.
+
+### Demo enquiries
+
+`POST /api/v1/demo-enquiries` accepts a strict body containing a UUID `submissionId`, `name`, `businessEmail`, `companyName`, optional `phone` and `message`, and optional-tracking consent. Consent true requires visitor/session UUIDs; consent false rejects their presence. The public limit is five requests per IP per hour. A new accepted request returns `202 { "data": { "accepted": true, "duplicate": false } }`; a retry with the same submission ID returns 200. The response contains no personal data. PII is encrypted before persistence using the configured local encryption keyring. Enquiries work without tracking consent.
+
+`GET /api/v1/demo-enquiries?page=1&limit=20` lists requests for Admin and Sales Manager; a Sales Representative receives only records associated with an authorized Company. `GET /api/v1/demo-enquiries/{enquiryId}` applies the same access. Manager detail includes safe candidate Company/Contact summaries. Candidate matches are not proof. `POST /api/v1/demo-enquiries/{enquiryId}/association` is Admin/Sales Manager only and requires `expectedRevision`, an existing `companyId`, optional same-Company `contactId`, and a non-empty `verificationNote`. It associates eligible earlier anonymous website events in the same transaction and appends encrypted review history. It does not create a Lead, Company, Contact, or ownership assignment. Enquiry retention target is 365 days; automated deletion is not implemented and public collection is limited to controlled local/demo use pending privacy and deletion controls.
+
+### Campaigns
+
+Campaign routes are authenticated and Admin/Marketing Manager only; reopening is Admin-only with a reason. Supported methods are `GET/POST /api/v1/campaigns`, `GET/PATCH /api/v1/campaigns/{campaignId}`, `GET /api/v1/campaigns/{campaignId}/targets`, `POST /api/v1/campaigns/{campaignId}/members`, `PATCH/DELETE /api/v1/campaigns/{campaignId}/members/{companyId}`, and `POST /api/v1/campaigns/{campaignId}/activation`, `/completion`, and `/reopenings`. Criteria support industry, country/state/city, minimum buying-intent classification, and company size. Preview is read-only; target companies must be manually selected and currently match criteria. Member removal is reversible and retains history. Lifecycle is Draft → Active → Completed; only Admin can reopen Completed. Status and history writes use optimistic concurrency/transactions. Campaign metric formulas remain OPEN and are not produced by this API.
+
+### Marketing overview
+
+`GET /api/v1/marketing/overview?page=1&limit=20` is Admin/Marketing Manager only. Response is `{ "data": { "overview": { "engagement": { ... }, "intent": { ... }, "enquiries": { ... } } } }`. Engagement contains aggregate event counts, recent Website activity with safe associated Company/Contact names, and pagination. Intent lists authorized active Company profiles with score/classification/explainable signal evidence, or `known: false` for no signals. Manual activities and visitor/session identifiers are never returned. Enquiries are aggregate counts only. Website intent points/classifications follow the fixed table in Section 7.7; no campaign metrics or invented formulas are included.
 
 ## Companies: editing, assignment, and ownership history (Task 07B1)
 
@@ -325,7 +349,7 @@ Contact merge is P1 and omitted from this P0 inventory.
 
 ### 7.6 Activities and website tracking
 
-Task 09 manual Activity operations are implemented. Sources are `Manual` and `Website`; the following endpoints expose Manual activities only. Website ingestion and website-specific association/Marketing access are deferred to Task 10.
+Task 09 manual Activity operations remain implemented. Sources are `Manual` and `Website`; the endpoints below expose Manual activities only. Task 10 Website ingestion, reviewed association, restricted Marketing feed, and Buying Intent are documented in the Task 10 contract above and the routes below.
 
 | Method | Path | Behavior |
 |---|---|---|
@@ -339,32 +363,32 @@ Task 09 manual Activity operations are implemented. Sources are `Manual` and `We
 | `GET` | `/api/v1/contacts/{contactId}/activities` | Paginated manual Contact timeline. |
 | `GET` | `/api/v1/leads/{leadId}/activities` | Paginated manual Lead timeline. |
 
-Admin and Sales Manager have workspace-wide manual sales activity access. Sales Representatives see activities for currently authorized records and may mutate only their own activities. Marketing Managers have no Manual Activity access. Inaccessible records use safe `404 NOT_FOUND`; invalid requests return `400 INVALID_REQUEST`; stale revisions return `409 VERSION_CONFLICT`; attempts to mutate terminal activities return `409 INVALID_TRANSITION`. Activities require one Company and optional same-Company Contact/Lead; archived and inaccessible associations are rejected at create time. Ownership and associations cannot be edited. No permanent delete operation exists. Overdue means `status=Pending` and `dueAt` earlier than the current UTC time. Manual activities are never sent to Buying Intent. No `/tracking/events` endpoint is implemented in Task 09.
+Admin and Sales Manager have workspace-wide manual sales activity access. Sales Representatives see activities for currently authorized records and may mutate only their own activities. Marketing Managers have no Manual Activity access. Inaccessible records use safe `404 NOT_FOUND`; invalid requests return `400 INVALID_REQUEST`; stale revisions return `409 VERSION_CONFLICT`; attempts to mutate terminal activities return `409 INVALID_TRANSITION`. Activities require one Company and optional same-Company Contact/Lead; archived and inaccessible associations are rejected at create time. Ownership and associations cannot be edited. No permanent delete operation exists. Overdue means `status=Pending` and `dueAt` earlier than the current UTC time. Manual activities are never sent to Buying Intent.
 
 ### 7.7 Buying Intent
 
 | Method | Proposed path | Purpose | Role/access expectation | Priority / schema status |
 |---|---|---|---|---|
-| `GET` | `/api/v1/companies/{companyId}/buying-intent` | Read backend-calculated score/classification and permitted evidence summary. | Same authorization as company; no client-computed score accepted. | P0; score persistence/projection OPEN |
-| `GET` | `/api/v1/analytics/buying-intent` | Read authorized overview of intent bands/companies. | Admin; sales and marketing access only to records/aggregates allowed by role policy. | P0; aggregation response OPEN |
+| `GET` | `/api/v1/companies/{companyId}/buying-intent` | Read backend-calculated score/classification and timestamped signal evidence. | Same authorization as company; no client-computed score accepted. | Implemented; derived from eligible Website Activity |
+| `GET` | `/api/v1/analytics/buying-intent` | Proposed broader intent aggregation. | Role and record scope required. | Deferred; aggregation response OPEN |
 
-The scoring points, cap, bands, session-repeat rule, and exclusion of manual activities are fixed in `ARCHITECTURE.md`; detailed score-history payload is OPEN.
+The scoring points, cap, bands, session-repeat rule, and exclusion of manual activities are fixed in `ARCHITECTURE.md`. The Company endpoint derives results from eligible deduplicated Website Activity and returns contributing signal timestamps; unknown engagement is not Low intent.
 
 ### 7.8 Campaigns and CampaignAccounts
 
 | Method | Proposed path | Purpose | Role/access expectation | Priority / schema status |
 |---|---|---|---|---|
-| `GET` | `/api/v1/campaigns` | List campaigns and authorized status/summary. | Admin; Marketing Manager campaign scope; other roles only if explicit policy grants access. | P0; filters OPEN |
-| `POST` | `/api/v1/campaigns` | Create Draft campaign. | Marketing Manager; Admin per complete access. | P0; schema OPEN |
-| `GET` | `/api/v1/campaigns/{campaignId}` | Read campaign and authorized member summary. | Admin/Marketing Manager; other access not inferred. | P0; schema OPEN |
-| `PATCH` | `/api/v1/campaigns/{campaignId}` | Update Draft or permitted campaign configuration. | Marketing Manager; Admin; lifecycle validation in module. | P0; editable fields OPEN |
-| `POST` | `/api/v1/campaigns/{campaignId}/target-previews` | Preview matching companies from industry, location, minimum intent, and size criteria. | Marketing Manager/Admin, with company read authorization. | P0; criteria/response OPEN |
-| `POST` | `/api/v1/campaigns/{campaignId}/members` | Manually select companies; enforce unique campaign/company association. | Marketing Manager/Admin; selected companies must be accessible. | P0; payload OPEN |
-| `GET` | `/api/v1/campaigns/{campaignId}/members` | List campaign members and independent engagement states. | Marketing Manager/Admin; exact visibility policy OPEN. | P0; pagination OPEN |
-| `PATCH` | `/api/v1/campaigns/{campaignId}/members/{companyId}` | Update validated membership status or review flag. | Marketing Manager/Admin; record access. | P0; status values fixed, schema OPEN |
-| `DELETE` | `/api/v1/campaigns/{campaignId}/members/{companyId}` | Remove from active targeting while preserving campaign history/analytics. | Marketing Manager/Admin; exact response/history strategy OPEN. | P0; soft/remove semantics OPEN |
-| `POST` | `/api/v1/campaigns/{campaignId}/completion` | Complete campaign. | Authorized campaign manager/Admin; exact completion criteria OPEN. | P0; payload OPEN |
-| `POST` | `/api/v1/campaigns/{campaignId}/reopenings` | Reopen completed campaign with recorded reason. | Admin only. | P0; reason required; payload OPEN |
+| `GET` | `/api/v1/campaigns?page=1&limit=20` | List campaigns. | Admin/Marketing Manager only. | Implemented |
+| `POST` | `/api/v1/campaigns` | Create Draft campaign with targeting criteria. | Admin/Marketing Manager only. | Implemented; strict schema |
+| `GET` | `/api/v1/campaigns/{campaignId}` | Read campaign, member states, history, and pagination. | Admin/Marketing Manager only. | Implemented |
+| `PATCH` | `/api/v1/campaigns/{campaignId}` | Update Draft name, description, or targeting criteria with expected revision. | Admin/Marketing Manager only. | Implemented |
+| `GET` | `/api/v1/campaigns/{campaignId}/targets` | Preview matches from industry, location, intent classification, and company size. | Admin/Marketing Manager only; Company access checked. | Implemented; read-only |
+| `POST` | `/api/v1/campaigns/{campaignId}/members` | Manually select matching companies. | Admin/Marketing Manager only. | Implemented; unique membership |
+| `PATCH` | `/api/v1/campaigns/{campaignId}/members/{companyId}` | Update a member's validated status with expected revision. | Admin/Marketing Manager only. | Implemented |
+| `DELETE` | `/api/v1/campaigns/{campaignId}/members/{companyId}` | Soft-remove a member with expected revision; retain history. | Admin/Marketing Manager only. | Implemented |
+| `POST` | `/api/v1/campaigns/{campaignId}/activation` | Activate a Draft campaign. | Admin/Marketing Manager only. | Implemented |
+| `POST` | `/api/v1/campaigns/{campaignId}/completion` | Complete an Active campaign. | Admin/Marketing Manager only. | Implemented |
+| `POST` | `/api/v1/campaigns/{campaignId}/reopenings` | Reopen a Completed campaign with recorded reason. | Admin only. | Implemented |
 
 Automatic website campaign attribution is excluded. Campaign metric formulas remain OPEN; do not encode invented formulas in this API contract.
 
@@ -420,7 +444,7 @@ Lead source is required free text up to 100 characters. New Lead owner comes fro
 
 `GET /api/v1/leads` supports an optional `assignedRepId` filter in addition to its existing `stage`, `companyId`, `search`, and pagination parameters. Admin and Sales Manager may apply this filter. A Sales Representative who supplies it is denied; their rows and totals remain scoped to their own assigned Leads. Marketing Managers cannot list Leads. The pipeline UI groups paginated Lead query results by the seven existing Lead stages and displays each authorized stage count; it does not persist a second stage value or create a Deal/Opportunity resource. It uses the existing Lead detail API and `POST /api/v1/leads/{leadId}/stage-transitions` with `expectedRevision` and a required reason. Existing terminal-stage restrictions and append-only Lead history apply.
 
-The approved manual Activity contract is recorded in [ADR-009](adr/ADR-009-activities-task-09.md) and specified in Section 7.6. Website ingestion and Website-specific association/Marketing access remain deferred to Task 10.
+The approved manual Activity contract is recorded in [ADR-009](adr/ADR-009-activities-task-09.md) and specified in Section 7.6. Task 10 Website behavior is documented above.
 
 The controller validates transport shape; the owning module makes the business decision and accesses its own persistence. Cross-module references use module interfaces. The API must preserve these workflows:
 

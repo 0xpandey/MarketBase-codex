@@ -1,11 +1,4 @@
-import React from 'react';
 import { createRoot } from 'react-dom/client';
+import App from './App.jsx';
 
-createRoot(document.getElementById('root')).render(
-  <React.StrictMode>
-    <main>
-      <h1>ERP Demo</h1>
-      <p>Independent local frontend foundation.</p>
-    </main>
-  </React.StrictMode>,
-);
+createRoot(document.getElementById('root')).render(<App />);

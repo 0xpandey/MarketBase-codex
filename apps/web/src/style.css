@@ -2073,6 +2073,44 @@ body {
   border: 0;
 }
 
+.buying-intent-section .detail-heading {
+  border: 0;
+  padding: 0 0 10px;
+}
+
+.buying-intent-section .detail-heading > div p {
+  margin: 5px 0 0;
+  color: var(--mp-muted);
+  font-size: 10px;
+}
+
+.buying-intent-evidence {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.buying-intent-evidence li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid #edf1f4;
+  color: var(--mp-ink-soft);
+  font-size: 10px;
+}
+
+.buying-intent-evidence time,
+.buying-intent-explanation {
+  color: var(--mp-muted);
+  font-size: 10px;
+}
+
+.buying-intent-explanation {
+  margin: 10px 0 0;
+  line-height: 1.6;
+}
+
 .company-detail .related-records,
 .company-detail > .history-section {
   min-width: 0;

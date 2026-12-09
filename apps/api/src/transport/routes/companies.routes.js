@@ -86,6 +86,8 @@ const listSchema = z
     size: z.enum(['Small', 'Medium', 'Large']).optional(),
     industry: z.string().trim().min(1).max(100).optional(),
     country: z.string().trim().min(1).max(100).optional(),
+    state: z.string().trim().min(1).max(100).optional(),
+    city: z.string().trim().min(1).max(100).optional(),
     assignedRepId: z
       .string()
       .regex(/^[a-f\d]{24}$/iu)

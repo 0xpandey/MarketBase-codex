@@ -41,6 +41,21 @@ export function createCompaniesService({
   withTransaction,
 }) {
   return Object.freeze({
+    async findDemoEnquiryCandidates({ companyName, businessEmail }) {
+      const normalizedName = normalizeCompanyName(companyName);
+      let normalizedDomain;
+      const domain = businessEmail.split('@').at(-1);
+      try {
+        normalizedDomain = normalizeWebsite(domain).domain;
+      } catch {
+        normalizedDomain = undefined;
+      }
+      return companies.findDuplicateCandidates({
+        normalizedDomain,
+        normalizedName,
+        scope: {},
+      });
+    },
     async getAccessibleCompany({ companyId, actor }) {
       const company = await companies.findById(companyId, scopeFor(actor));
       return company
@@ -316,6 +331,8 @@ export function createCompaniesService({
       for (const key of ['status', 'size', 'industry'])
         if (query[key] !== undefined) filter[key] = query[key];
       if (query.country !== undefined) filter['location.country'] = query.country;
+      if (query.state !== undefined) filter['location.state'] = query.state;
+      if (query.city !== undefined) filter['location.city'] = query.city;
       if (query.assignedRepId !== undefined) filter.assignedRepId = query.assignedRepId;
       const page = Number(query.page ?? 1),
         limit = Number(query.limit ?? 20);

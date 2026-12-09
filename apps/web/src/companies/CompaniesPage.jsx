@@ -184,6 +184,8 @@ export default function CompaniesPage({ auth, user, onNavigate }) {
   const [history, setHistory] = useState([]);
   const [relatedContacts, setRelatedContacts] = useState([]);
   const [relatedLeads, setRelatedLeads] = useState([]);
+  const [buyingIntent, setBuyingIntent] = useState(null);
+  const [buyingIntentLoading, setBuyingIntentLoading] = useState(false);
   const [selected, setSelected] = useState(null);
   const [mode, setMode] = useState('list');
   const [search, setSearch] = useState('');
@@ -250,6 +252,12 @@ export default function CompaniesPage({ auth, user, onNavigate }) {
       const company = data.company;
       setSelected(company);
       setMode('detail');
+      setBuyingIntentLoading(true);
+      const intentData = await auth
+        .request(`/companies/${id}/buying-intent`)
+        .catch(() => ({ intent: null }));
+      setBuyingIntent(intentData.intent ?? null);
+      setBuyingIntentLoading(false);
       const contactsData = await auth
         .request(`/companies/${id}/contacts?limit=100`)
         .catch(() => ({ contacts: [] }));
@@ -274,6 +282,7 @@ export default function CompaniesPage({ auth, user, onNavigate }) {
     } catch (cause) {
       setError(apiMessage(cause));
     } finally {
+      setBuyingIntentLoading(false);
       setLoading(false);
     }
   }
@@ -473,6 +482,45 @@ export default function CompaniesPage({ auth, user, onNavigate }) {
               <dd>{selected.revision}</dd>
             </div>
           </dl>
+          <section className="history-section buying-intent-section">
+            <div className="detail-heading">
+              <div>
+                <h3>Website buying intent</h3>
+                <p>Calculated from consented website signals. Manual sales activity is excluded.</p>
+              </div>
+              {buyingIntent?.known && (
+                <span className={`intent-pill intent-${buyingIntent.classification.toLowerCase()}`}>
+                  {buyingIntent.classification} · {buyingIntent.score}/100
+                </span>
+              )}
+            </div>
+            {buyingIntentLoading ? (
+              <p>Loading buying intent…</p>
+            ) : buyingIntent?.known ? (
+              <ul className="buying-intent-evidence">
+                {buyingIntent.evidence.map((signal) => (
+                  <li key={`${signal.type}-${signal.occurredAt}`}>
+                    <strong>{signal.type}</strong>
+                    <span>+{signal.points}</span>
+                    <time>{new Date(signal.occurredAt).toLocaleDateString()}</time>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>
+                {buyingIntent
+                  ? 'Unknown · No consented website signals are associated with this company.'
+                  : 'Buying intent is unavailable for this company.'}
+              </p>
+            )}
+            {buyingIntent?.known && (
+              <p className="buying-intent-explanation">
+                Signals: Homepage +5, Product page +10, Pricing page +20, Brochure download +15,
+                Contact form +30, and Repeat visit +10 per distinct visitor session. Scores cap at
+                100.
+              </p>
+            )}
+          </section>
           <section className="history-section related-records">
             <div className="detail-heading">
               <h3>Contacts ({relatedContacts.length})</h3>

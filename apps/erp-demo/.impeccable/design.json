@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-09T00:00:00Z",
+  "title": "Design System: Jewellery ERP Public Website",
+  "extensions": {
+    "colorMeta": {
+      "ink": { "role": "primary", "displayName": "Deep Ink", "canonical": "#14232d", "tonalRamp": ["#080e12", "#101b22", "#14232d", "#20333e", "#394b55", "#64727a", "#a0a8ac", "#e1e4e5"] },
+      "gold": { "role": "secondary", "displayName": "Brushed Gold", "canonical": "#a98b51", "tonalRamp": ["#171307", "#352a10", "#59461e", "#80672f", "#a98b51", "#c4ad7d", "#ded1b3", "#f4f0e7"] },
+      "ivory": { "role": "neutral", "displayName": "Warm Ivory", "canonical": "#f4f1e9", "tonalRamp": ["#181712", "#38362e", "#5b584e", "#817d72", "#aaa69b", "#c9c5ba", "#e2ded3", "#f4f1e9"] },
+      "paper": { "role": "neutral", "displayName": "Paper", "canonical": "#fbfaf6", "tonalRamp": ["#171613", "#363530", "#5a5851", "#807e76", "#aaa89f", "#cac8bf", "#e5e3da", "#fbfaf6"] },
+      "line": { "role": "neutral", "displayName": "Divider", "canonical": "#d9d4c9", "tonalRamp": ["#191814", "#38362f", "#5c5950", "#827f75", "#aaa69b", "#c0bcb1", "#d0cbc0", "#d9d4c9"] },
+      "muted": { "role": "neutral", "displayName": "Muted Text", "canonical": "#596168", "tonalRamp": ["#0d1011", "#202528", "#343a3e", "#485157", "#596168", "#858b8f", "#b4b8ba", "#e5e6e7"] }
+    },
+    "typographyMeta": {
+      "headline": { "displayName": "Editorial Headline", "purpose": "Large serif headlines, with the display face still to be resolved." },
+      "body": { "displayName": "Interface Body", "purpose": "Navigation, product copy, and form content." },
+      "label": { "displayName": "Section Label", "purpose": "Small, tracked uppercase labels." }
+    },
+    "shadows": [
+      { "name": "consent-panel", "value": "0 12px 35px #08131b40", "purpose": "Separate the fixed privacy choice panel from page content." }
+    ],
+    "motion": [
+      { "name": "button-color", "value": "background-color 0.18s ease, border-color 0.18s ease", "purpose": "Subtle button state transitions; removed under reduced-motion preference." }
+    ],
+    "breakpoints": [
+      { "name": "tablet", "value": "900px" },
+      { "name": "mobile", "value": "640px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Ink action for the persistent request demo link.",
+      "html": "<button class=\"ds-button\">Request a Demo</button>",
+      "css": ".ds-button { min-height: 48px; padding: 0 21px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid transparent; background: #14232d; color: #fff; font: 600 12px Arial, sans-serif; letter-spacing: .02em; cursor: pointer; transition: background-color .18s ease; } .ds-button:hover { background: #263d49; } .ds-button:focus-visible { outline: 3px solid #bb9d61; outline-offset: 3px; }"
+    },
+    {
+      "name": "Gold Action Button",
+      "kind": "button",
+      "refersTo": "button-gold",
+      "description": "Gold conversion or consent acceptance action.",
+      "html": "<button class=\"ds-button\">Request a Demo</button>",
+      "css": ".ds-button { min-height: 48px; padding: 0 21px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid transparent; background: #a98b51; color: #13232b; font: 600 12px Arial, sans-serif; letter-spacing: .02em; cursor: pointer; transition: background-color .18s ease; } .ds-button:hover { background: #c1a66b; } .ds-button:focus-visible { outline: 3px solid #bb9d61; outline-offset: 3px; }"
+    },
+    {
+      "name": "Demo Request Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Square, labeled white field used in the demo enquiry form.",
+      "html": "<label class=\"ds-label\">Business email<input class=\"ds-input\" type=\"email\" /></label>",
+      "css": ".ds-label { display: grid; gap: 7px; color: #303a3f; font: 600 11px Arial, sans-serif; } .ds-input { width: 100%; min-height: 46px; padding: 11px 12px; border: 1px solid #c8c7c0; border-radius: 0; background: #fff; color: #14232d; font: 14px Arial, sans-serif; } .ds-input:hover { border-color: #8f8c81; } .ds-input:focus-visible { outline: 3px solid #bb9d61; outline-offset: 3px; }"
+    },
+    {
+      "name": "Capability Row",
+      "kind": "custom",
+      "description": "Editorial ruled list item for product capability discovery.",
+      "html": "<article class=\"ds-row\"><span>01</span><div><strong>Inventory management</strong><p>Track jewellery stock and product details.</p></div></article>",
+      "css": ".ds-row { min-height: 99px; display: grid; grid-template-columns: 45px 1fr; align-items: center; gap: 17px; border-top: 1px solid #d9d4c9; color: #a98b51; font: italic 18px Georgia, serif; } .ds-row strong { color: #14232d; font: 500 20px Georgia, serif; } .ds-row p { margin: 5px 0 0; color: #596168; font: 11px/1.5 Arial, sans-serif; }"
+    },
+    {
+      "name": "Demo Form Card",
+      "kind": "card",
+      "description": "Quiet paper surface containing the personalized walkthrough request.",
+      "html": "<section class=\"ds-card\"><h2>Request a Demo</h2><p>Tell us what you would like to explore.</p></section>",
+      "css": ".ds-card { max-width: 740px; margin: 0 auto; padding: 54px 48px; background: #fbfaf6; border: 1px solid #d9d4c9; color: #14232d; } .ds-card h2 { margin: 0; font: 400 40px/1.12 Georgia, serif; } .ds-card p { color: #596168; font: 14px/1.7 Arial, sans-serif; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Atelier Ledger",
+    "overview": "The public site pairs the precision of a jeweller’s workbench with the clarity of a business ledger. Warm paper surfaces and deep ink carry the enterprise product story; restrained gold marks craft details and meaningful actions. Editorial serif headlines meet direct sans-serif interface copy. The implemented hero artwork is a CSS geometric jewellery study, not product photography. The site should balance jewellery craft with software credibility and remain a product provider presentation rather than a retail storefront.",
+    "keyCharacteristics": ["Editorial hierarchy on an architectural grid.", "Warm, low-gloss surfaces and precise dividers.", "Gold used as a measured accent."],
+    "rules": [
+      { "name": "The Gold Restraint Rule", "body": "Keep gold to actions and small craft cues; use ink and warm neutrals for the page structure.", "section": "colors" }
+    ],
+    "dos": ["Do use ink, ivory, paper, and dividers to establish the content hierarchy.", "Do reserve gold for actions and small craft references.", "Do keep form labels, focus states, and errors legible and explicit."],
+    "donts": ["Don't present the geometric CSS artwork as a real jewellery photograph or an ERP screenshot.", "Don't use gold as a dominant page fill or add decorative gradients.", "Don't turn the product website into a jewellery shopping storefront."]
+  }
+}

@@ -4,7 +4,7 @@
 
 MarketPulse is an independently designed educational engineering project for a jewellery ERP vendor selling to manufacturers, wholesalers, and retailers. It brings sales and marketing workflows into one employee workspace so teams can organize prospective companies, understand engagement, prioritize follow-up, and coordinate campaigns.
 
-> **Project status:** Architecture and project guidance are documented. The inspected repository does not yet contain application code or runnable setup/test scripts. The capabilities described below are planned, not implemented or verified.
+> **Project status:** The repository contains a runnable React/Vite employee app, an Express API, and a separate ERP demo website. Task 10 website engagement, buying intent, demo enquiry review, basic campaigns, and marketing views are implemented in this checkout. Run the verification commands below before treating this snapshot as verified. Production collection of public website events and demo enquiries is disabled pending retention/deletion and privacy controls.
 
 MarketPulse is inspired by account-based marketing (ABM) and go-to-market (GTM) concepts. It is not a Demandbase clone or commercial replacement.
 
@@ -14,9 +14,9 @@ Sales and marketing teams often track prospective companies, contacts, website e
 
 MarketPulse is designed to connect those signals: website events contribute to a transparent buying-intent score; teams can review company and contact context, manage leads through a sales pipeline, coordinate follow-up tasks, and relate campaign engagement to enquiries and leads. Role-specific dashboards are intended to help sales and marketing staff focus on the information relevant to their work. Optional AI assistance may summarize or analyze authorized CRM information, but core CRM workflows must work without AI or external integrations.
 
-## Planned capabilities
+## Architecture roadmap
 
-The following are architectural goals, not claims about the current checkout:
+The broader architecture roadmap includes the following capabilities; implementation status varies by milestone:
 
 - Company and contact records, assignment, duplicate review, archival, and history.
 - Lead ownership and pipeline stages with company/contact consistency rules.
@@ -91,7 +91,7 @@ The approved stack is JavaScript throughout:
 | Testing tools | Vitest, Supertest, React Testing Library, Playwright |
 | Optional AI | Local Ollama behind a provider-independent gateway |
 
-These are approved architecture choices; their implementation is not present in the inspected repository. No paid provider, cloud platform, Docker, or external API is required by the architecture.
+These are approved architecture choices; the current checkout implements a subset. No paid provider, cloud platform, Docker, or external API is required for local development.
 
 ## Data model overview
 
@@ -125,29 +125,27 @@ The Modular Monolith uses module-owned persistence, explicit transaction boundar
 
 ## Prerequisites
 
-The approved local-first target uses Node.js and MongoDB Community Edition. Exact supported versions are not yet specified. Because this checkout has no package manifests or application code, no prerequisites have been validated against a runnable implementation.
+The local-first target uses Node.js 22 or later and MongoDB Community Edition. Package manifests define the workspace scripts and dependencies. The API reads its configuration from the repository-root `.env` file; configure the approved MFA encryption keyring before starting the API.
 
 ## Local setup and running
 
-**Setup is not currently available from this repository.** No `package.json`, application source, database initialization/seed script, or setup instructions were found. Therefore, there are no verified installation, database startup, or application run commands to provide. Environment variable names, ports, and credentials are also undocumented; no `.env.example` was found. Do not infer these values.
-
-When implementation files and scripts are added, this section should document only the commands and configuration verified from those files.
+Install the workspace dependencies with `npm install`, start MongoDB, configure the required API encryption keyring in `.env`, then run `npm run dev` from the repository root. The workspace starts the API, employee CRM, and independent ERP demo site. The demo website uses `http://127.0.0.1:5000/api/v1` by default and runs at `http://127.0.0.1:5174`.
 
 ## Testing and verification
 
-Vitest, Supertest, React Testing Library, and Playwright are the approved testing tools. The current repository contains no package scripts, application code, or test files, so no project test command is available and no application tests have been run. This README does not claim that tests pass.
+Focused API and client tests use Vitest and Supertest/Testing Library. Run `npm test`, `npm run lint`, `npm run format:check`, `npm run architecture:check`, and `npm run build` from the repository root. Report actual command results; a test or build command blocked by the host is not a pass.
 
 ## Current status and roadmap
 
 | Status | Scope |
 |---|---|
 | Documented | Product boundaries, approved architecture, module responsibilities, workflows, and deferred decisions in `ARCHITECTURE.md`; working rules in `AGENTS.md`. |
-| Implemented and verified | No application capabilities were found in the inspected checkout. |
+| Implemented in this checkout | Task 10 public ERP demo website, consented first-party Website events, backend buying intent, review-only demo enquiries, basic Campaigns, and Admin/Marketing Manager overview screens. Verification is reported per run; this row does not claim production readiness. |
 | P0 — core release | Authentication and four-role authorization; company/contact, website tracking and intent, lead and core campaign workflows; basic tasks and persistent notifications; role-specific dashboards and core analytics; search, filters, pagination; local-first security, testing, documentation, and demo. P0 must be complete before P1 begins. |
 | P1 — advanced capabilities | Advanced task features, imports/exports and data operations, dashboard customization, advanced integrations, AI capabilities, advanced reporting, and productivity features. |
 | P2 — future considerations | Production infrastructure, possible future SaaS conversion, external paid AI providers, email/calendar, and additional integrations. |
 
-Campaign metric formulas, pagination strategy, retention durations, detailed API contracts, and other decisions remain OPEN or DEFERRED in the architecture. P2 does not mean these capabilities currently exist or that production deployment is approved.
+Campaign metric formulas remain OPEN. Website activity (180 days), demo enquiry (365 days), and browser visitor ID (90 days) are approved retention targets; automated deletion is not implemented, so production collection remains blocked. Other retention and deletion rules remain OPEN or DEFERRED. P2 does not mean production deployment is approved.
 
 ## Documentation
 
@@ -160,4 +158,4 @@ The architecture leaves room to evaluate additional integrations, external paid 
 
 ## Educational project disclaimer
 
-MarketPulse is an educational engineering project and an independent design inspired by ABM/GTM concepts. It is not affiliated with, endorsed by, or a replacement for Demandbase. This repository does not currently provide a runnable application or production-ready service.
+MarketPulse is an educational engineering project and an independent design inspired by ABM/GTM concepts. It is not affiliated with, endorsed by, or a replacement for Demandbase. The local application is not approved for production deployment.

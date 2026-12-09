@@ -92,8 +92,8 @@ describe('Modular Monolith boundary rules', () => {
     ).toMatch(/public must not depend on infrastructure/);
   });
 
-  it('allows Contacts and Leads to expose only their own runtime while retaining boundary denials', () => {
-    for (const moduleName of ['contacts', 'leads']) {
+  it('allows implemented modules to expose their own runtime while retaining boundary denials', () => {
+    for (const moduleName of ['contacts', 'leads', 'activities', 'campaigns', 'demoEnquiries']) {
       expect(
         inspectModuleImport(
           `apps/api/src/modules/${moduleName}/index.js`,
@@ -101,13 +101,15 @@ describe('Modular Monolith boundary rules', () => {
           './infrastructure/runtime.js',
         ),
       ).toBeNull();
-      expect(
-        inspectModuleImport(
-          `apps/api/src/modules/${moduleName}/index.js`,
-          `apps/api/src/modules/${moduleName}/infrastructure/${moduleName.slice(0, -1)}.model.js`,
-          './infrastructure/model.js',
-        ),
-      ).toMatch(/public must not depend on infrastructure/);
+      if (['contacts', 'leads'].includes(moduleName)) {
+        expect(
+          inspectModuleImport(
+            `apps/api/src/modules/${moduleName}/index.js`,
+            `apps/api/src/modules/${moduleName}/infrastructure/${moduleName.slice(0, -1)}.model.js`,
+            './infrastructure/model.js',
+          ),
+        ).toMatch(/public must not depend on infrastructure/);
+      }
       expect(
         inspectModuleImport(
           `apps/api/src/modules/${moduleName}/application/service.js`,

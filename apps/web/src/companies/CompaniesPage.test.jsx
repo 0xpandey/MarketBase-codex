@@ -17,7 +17,7 @@ const firstCompany = {
 
 afterEach(cleanup);
 
-function setup(role = 'Sales Manager') {
+function setup(role = 'Sales Manager', intent = null) {
   const request = vi.fn(async (path) => {
     if (path.startsWith('/companies?'))
       return { companies: [firstCompany], meta: { pagination: { total: 1, pages: 1 } } };
@@ -29,6 +29,7 @@ function setup(role = 'Sales Manager') {
         ],
       };
     if (path === '/companies/company-1') return { company: firstCompany };
+    if (path === '/companies/company-1/buying-intent') return { intent };
     if (path === '/companies/company-1/ownership-history')
       return {
         history: [
@@ -75,6 +76,21 @@ describe('Companies page', () => {
     expect(await screen.findByText('ARCHIVED')).toBeInTheDocument();
     expect(request).toHaveBeenCalledWith('/companies/company-1/ownership-history');
     expect(request).toHaveBeenCalledWith('/companies/company-1/lifecycle-history');
+  });
+
+  it('explains company buying intent with score, signal weight, and manual activity exclusion', async () => {
+    const request = setup('Sales Manager', {
+      known: true,
+      score: 40,
+      classification: 'Medium',
+      evidence: [{ type: 'Product page', points: 10, occurredAt: '2026-11-01T00:00:00Z' }],
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Northstar Systems' }));
+    expect(await screen.findByText('Medium · 40/100')).toBeInTheDocument();
+    expect(screen.getByText('Product page')).toBeInTheDocument();
+    expect(screen.getByText('+10')).toBeInTheDocument();
+    expect(screen.getByText(/Manual sales activity is excluded/i)).toBeInTheDocument();
+    expect(request).toHaveBeenCalledWith('/companies/company-1/buying-intent');
   });
 
   it('keeps lifecycle actions out of the representative view', async () => {

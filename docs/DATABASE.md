@@ -10,7 +10,15 @@ Leads persist `companyId`, `primaryContactId`, `assignedRepId`, required free-te
 
 The Activities module owns the `activities` and `activityhistories` collections. Manual activities store source, one Company, optional same-Company Contact/Lead, immutable responsible and creator user IDs, type, title/description, status, due/occurred/completed/cancelled timestamps and actors, and integer revision. `ActivityHistory` is append-only and records creation, field updates, completion, and cancellation. Task due date is required by Mongoose and the application. The module uses conditional revision updates and MongoDB transactions for each state write plus history append. Its repositories are not imported outside the module.
 
-Activity list indexes support Company chronology, Contact/Lead timelines, and follow-up filters by Company/owner, status, and due date. Website ingestion is not implemented. Manual APIs filter to `source=Manual`; no delete endpoint or TTL index exists. Activity retention duration remains OPEN.
+Activity list indexes support Company chronology, Contact/Lead timelines, and follow-up filters by Company/owner, status, and due date. Manual APIs filter to `source=Manual`; no delete endpoint or TTL index exists. Website event implementation and retention target are documented in the Task 10 status section below.
+
+## Task 10 implementation status: website, enquiries, and campaigns
+
+Task 10 implements website facts in `activities`, `demoEnquiries` plus append-only `demoEnquiryHistories`, and `campaigns`, `campaignAccounts`, `campaignHistories`, and `campaignAccountHistories`. Website events persist source/type/title, server-controlled UTC `occurredAt`, UUID event ID, hashed visitor/session identifiers, and optional reviewed Company/Contact associations. Raw visitor/session identifiers are never stored. Unique event ID and unique visitor/session/type indexes prevent retry and per-session signal duplication. The server derives the Repeat visit signal when a previously seen visitor arrives in a distinct session. Manual Activity contracts remain unchanged; their source and status fields are conditional on `source=Manual`.
+
+Demo enquiry names, business email, company name, optional phone/message, and verification notes are AES-GCM encrypted with a purpose-derived key from the configured local MFA keyring. The collection stores an idempotency submission UUID, consented visitor/session hashes only, candidate reference IDs, reviewed associations, revision, and timestamps; no email/name plaintext or automatic CRM objects are stored. Append-only history records receipt and verified association without duplicating PII. Candidate IDs are review aids only. Indexes cover unique submission ID, Company chronology, visitor hash, and enquiry history. Retention target is 365 days for enquiries and 180 days for Website activities; visitor IDs last 90 days client-side. No TTL or automated deletion exists. Public data collection is limited to local/controlled demo use until retention, deletion, privacy notice, consent withdrawal, and production controls are complete.
+
+Campaign collections enforce unique `(campaignId, companyId)` membership, preserve removed accounts with `removedAt`, record member status independently, and retain append-only campaign/member histories. Campaign status and account writes use revision checks and transactions. Campaign criteria store the approved industry, location, minimum-intent classification, and company size fields. Campaign metrics remain undefined and are not persisted.
 
 ## 1. Status and conventions
 
@@ -100,11 +108,11 @@ Task 07-Final adds nullable `archivedAt` and `archivedById` fields to `companies
 
 **Approved values/rules:** every Activity has a source of `Website` or `Manual`. Only eligible Website activity types affect intent; Manual activities never do. Manual types are Call, Meeting, Email, Note, Task; statuses are Pending, Completed, Cancelled. Manual activities require exactly one Company, optional same-Company Contact/Lead, and one responsible active Sales Representative. Task is Pending with required due date; Call, Meeting, Email, and Note are logged Completed. Admin/Sales Manager have workspace access; Representatives see authorized record scope and mutate only their own activities; Marketing has no Manual activity access. Website tracking supports anonymous browser visitor IDs, session IDs, known visitors after enquiry, and eligible association of earlier anonymous events when browser identity matches. IP address alone must never associate identity. Duplicate event prevention is required.
 
-**Task 09 implemented Manual fields:** `_id`; source; type; required `companyId`; optional `contactId` and `leadId`; immutable `responsibleUserId` and `createdById`; title and description; status; optional Task `dueAt`; `occurredAt`; completion/cancellation UTC timestamps and actor IDs; revision; and creation/update timestamps. Website fields and payload remain deferred to Task 10. Retention remains OPEN. Avoid collecting unnecessary personal data.
+**Task 09 implemented Manual fields:** `_id`; source; type; required `companyId`; optional `contactId` and `leadId`; immutable `responsibleUserId` and `createdById`; title and description; status; optional Task `dueAt`; `occurredAt`; completion/cancellation UTC timestamps and actor IDs; revision; and creation/update timestamps. Website fields and privacy rules are documented in the Task 10 implementation status below. Avoid collecting unnecessary personal data.
 
 **Relationships and validation:** optional references must resolve and be accessible to the relevant workflow. Website visitor/session identity may be anonymous; do not infer a person from IP. Reject or ignore duplicate event identities before applying any score side effect. Ensure manual source cannot enter the intent scoring path.
 
-**Lifecycle:** only Pending manual activities may be edited/completed/cancelled; Completed/Cancelled are terminal. Company/contact/lead associations and responsible owner are immutable. Append lifecycle audit events; never permanently delete through the API. Website/activity retention durations are OPEN; no TTL deletion is approved.
+**Lifecycle:** only Pending manual activities may be edited/completed/cancelled; Completed/Cancelled are terminal. Company/contact/lead associations and responsible owner are immutable. Append lifecycle audit events; never permanently delete through the API. Website and enquiry retention targets are recorded in ADR-010; no automated deletion is implemented.
 
 ### 3.6 `campaigns` — Campaigns
 
@@ -263,7 +271,7 @@ Specific rules:
 
 The authoritative inputs are eligible website Activities. Approved points are Homepage +5, Product page +10, Pricing page +20, Brochure download +15, Contact form +30, and Repeat visit +10. Score is capped at 100; Low is 0–39, Medium 40–69, High 70–100. Manual Activities never contribute, and repeat-visit points apply once per distinct visitor session. Do not add scoring signals or reinterpret these weights.
 
-**Persistence approach (proposed):** record each accepted website event once in `activities`, including stable visitor/session identity and an event identity sufficient to recognize retries. Derive score from eligible facts or maintain a rebuildable projection in the Buying Intent module. Do not use a client-supplied score. A backend transaction/atomic claim or equivalent deduplication guard must ensure an event retry cannot apply points twice. Session-repeat qualification needs a stable per-session award guard; a candidate unique key may represent `(visitorId, sessionId, repeat-visit signal)`, but exact ledger/projection shape is OPEN. Score cap/classification are derived calculations. Whether scores/history are persisted separately, how rescoring/versioning works, and how concurrent event processing is serialized remain OPEN.
+**Implemented:** the Activity facts are authoritative, intent scores are derived at read time, no client score is accepted, and unique event ID plus visitor/session/type indexes prevent duplicate event and per-session signal scoring. Repeat visit is server-derived from a visitor's prior distinct session. No separate score projection/history is persisted. Future score versioning remains OPEN.
 
 ## 9. Transactions and background processing
 
@@ -308,7 +316,7 @@ The authoritative inputs are eligible website Activities. Approved points are Ho
 - Exact company/contact field normalization, duplicate matching thresholds, and duplicate review UX/data representation.
 - Contact transfer behavior when existing Leads would violate same-company constraints; exact merge conflict/lineage schema.
 - Lead duplicate signals, currency/precision policy details, conversion fields/side effects, and archive/deletion policy.
-- Activity payload, event-key scope, visitor/session lifetime, consent behavior, activity retention, and score projection/history/award-ledger design.
+- Future score versioning/history and deletion enforcement for the approved website/enquiry retention targets.
 - Index field order, optional/partial semantics, query-driven indexes, full-text/search strategy, and pagination implementation/contract.
 - Campaign metric formulas, schema for criteria/review/removal history, and detailed campaign retention/deletion behavior.
 - Task priority levels, reference representation, collaboration/dependency/recurrence schemas, archival/deletion, and recurrence edge cases.

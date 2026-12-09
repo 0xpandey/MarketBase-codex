@@ -6,6 +6,9 @@ import RecordsPage from './records/RecordsPage.jsx';
 import SalesPipelinePage from './leads/SalesPipelinePage.jsx';
 import ActivitiesPage from './activities/ActivitiesPage.jsx';
 import EmployeesPage from './employees/EmployeesPage.jsx';
+import MarketingPage from './marketing/MarketingPage.jsx';
+import CampaignsPage from './marketing/CampaignsPage.jsx';
+import DemoEnquiriesPage from './demoEnquiries/DemoEnquiriesPage.jsx';
 import {
   createAuthRefreshCoordinator,
   WebLocksUnavailableError,
@@ -79,6 +82,24 @@ function NavIcon({ name }) {
       <>
         <rect x="5" y="10" width="14" height="11" rx="2" />
         <path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3" />
+      </>
+    ),
+    marketing: (
+      <>
+        <path d="M4 19V5m0 14h16M8 15l3-4 3 2 5-7" />
+        <path d="M16 6h3v3" />
+      </>
+    ),
+    campaigns: (
+      <>
+        <path d="M4 5h16v14H4z" />
+        <path d="M8 9h8M8 13h5M8 16h3" />
+      </>
+    ),
+    enquiries: (
+      <>
+        <rect x="4" y="5" width="16" height="14" rx="1" />
+        <path d="m5 7 7 5 7-5M8 15h4" />
       </>
     ),
   };
@@ -799,6 +820,16 @@ function Shell({ session, auth, onLogout, logoutBusy, logoutError, onWebLocksErr
                 Leads
               </NavigationItem>
             )}
+            {['Admin', 'Sales Manager', 'Sales Representative'].includes(session.user.role) && (
+              <NavigationItem
+                icon="enquiries"
+                active={section === 'enquiries'}
+                collapsed={sidebarCollapsed}
+                onClick={() => setSection('enquiries')}
+              >
+                Demo requests
+              </NavigationItem>
+            )}
             {session.user.role !== 'Marketing Manager' && (
               <NavigationItem
                 icon="pipeline"
@@ -820,6 +851,27 @@ function Shell({ session, auth, onLogout, logoutBusy, logoutError, onWebLocksErr
               </NavigationItem>
             )}
           </div>
+          {(session.user.role === 'Admin' || session.user.role === 'Marketing Manager') && (
+            <div className="nav-group">
+              <p className="nav-caption">Marketing</p>
+              <NavigationItem
+                icon="marketing"
+                active={section === 'marketing'}
+                collapsed={sidebarCollapsed}
+                onClick={() => setSection('marketing')}
+              >
+                Marketing overview
+              </NavigationItem>
+              <NavigationItem
+                icon="campaigns"
+                active={section === 'campaigns'}
+                collapsed={sidebarCollapsed}
+                onClick={() => setSection('campaigns')}
+              >
+                Campaigns
+              </NavigationItem>
+            </div>
+          )}
           {(session.user.role === 'Admin' || employee) && (
             <div className="nav-group">
               <p className="nav-caption">Administration</p>
@@ -915,6 +967,15 @@ function Shell({ session, auth, onLogout, logoutBusy, logoutError, onWebLocksErr
           )}
           {section === 'employees' && session.user.role === 'Admin' ? (
             <EmployeesPage auth={auth} />
+          ) : section === 'marketing' &&
+            ['Admin', 'Marketing Manager'].includes(session.user.role) ? (
+            <MarketingPage auth={auth} />
+          ) : section === 'campaigns' &&
+            ['Admin', 'Marketing Manager'].includes(session.user.role) ? (
+            <CampaignsPage auth={auth} role={session.user.role} />
+          ) : section === 'enquiries' &&
+            ['Admin', 'Sales Manager', 'Sales Representative'].includes(session.user.role) ? (
+            <DemoEnquiriesPage auth={auth} role={session.user.role} />
           ) : section === 'security' && employee ? (
             <section className="content-card security-card">
               <h1>Protect your account</h1>

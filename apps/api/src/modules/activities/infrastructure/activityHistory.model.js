@@ -6,7 +6,7 @@ const schema = new Schema(
     activityId: { type: Schema.Types.ObjectId, required: true, index: true, immutable: true },
     eventType: {
       type: String,
-      enum: ['CREATED', 'UPDATED', 'COMPLETED', 'CANCELLED'],
+      enum: ['CREATED', 'UPDATED', 'COMPLETED', 'CANCELLED', 'WEBSITE_ASSOCIATED'],
       required: true,
       immutable: true,
     },

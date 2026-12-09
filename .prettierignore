@@ -4,3 +4,5 @@ README.md
 docs/
 package-lock.json
 .agents/**
+.impeccable/**
+apps/erp-demo/.impeccable/**
