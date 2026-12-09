@@ -6,6 +6,12 @@ Contacts and Leads P0 are implemented using the approved Task 08 defaults record
 
 Leads persist `companyId`, `primaryContactId`, `assignedRepId`, required free-text `source` (maximum 100 characters), approved stage, optional estimated value and expected close date, duplicate review flag, revision, and timestamps. Lead stage and ownership history is append-only. New Leads inherit the Company's current representative; company reassignment leaves existing Lead ownership unchanged. The application does not create an additional sales pipeline or conversion workflow.
 
+## Task 09 implementation status: Activities
+
+The Activities module owns the `activities` and `activityhistories` collections. Manual activities store source, one Company, optional same-Company Contact/Lead, immutable responsible and creator user IDs, type, title/description, status, due/occurred/completed/cancelled timestamps and actors, and integer revision. `ActivityHistory` is append-only and records creation, field updates, completion, and cancellation. Task due date is required by Mongoose and the application. The module uses conditional revision updates and MongoDB transactions for each state write plus history append. Its repositories are not imported outside the module.
+
+Activity list indexes support Company chronology, Contact/Lead timelines, and follow-up filters by Company/owner, status, and due date. Website ingestion is not implemented. Manual APIs filter to `source=Manual`; no delete endpoint or TTL index exists. Activity retention duration remains OPEN.
+
 ## 1. Status and conventions
 
 This document combines approved design guidance with explicit implementation status. Contacts and Leads implementation is described in the Task 08 status section above; Companies status is described in the Task 07 note below. Other schema and index descriptions remain design guidance unless explicitly marked implemented.
@@ -92,13 +98,13 @@ Task 07-Final adds nullable `archivedAt` and `archivedById` fields to `companies
 
 **Responsibility:** one chronological record of website engagement and manually recorded sales activity.
 
-**Approved values/rules:** every Activity has a source of `website` or `manual`. Only eligible website activity types affect intent; manual activities never do. Website tracking supports anonymous browser visitor IDs, session IDs, known visitors after enquiry, and eligible association of earlier anonymous events when browser identity matches. IP address alone must never associate identity. Duplicate event prevention is required.
+**Approved values/rules:** every Activity has a source of `Website` or `Manual`. Only eligible Website activity types affect intent; Manual activities never do. Manual types are Call, Meeting, Email, Note, Task; statuses are Pending, Completed, Cancelled. Manual activities require exactly one Company, optional same-Company Contact/Lead, and one responsible active Sales Representative. Task is Pending with required due date; Call, Meeting, Email, and Note are logged Completed. Admin/Sales Manager have workspace access; Representatives see authorized record scope and mutate only their own activities; Marketing has no Manual activity access. Website tracking supports anonymous browser visitor IDs, session IDs, known visitors after enquiry, and eligible association of earlier anonymous events when browser identity matches. IP address alone must never associate identity. Duplicate event prevention is required.
 
-**Proposed fields:** `_id`; `source`; activity `type`; `occurredAt`; optional `companyId`, `contactId`, and `leadId`; website-only `visitorId`, `sessionId`, and event idempotency identifier; optional actor for manual entries; and limited event metadata needed by approved workflows. Exact event payload and retention are OPEN. Avoid collecting unnecessary personal data.
+**Task 09 implemented Manual fields:** `_id`; source; type; required `companyId`; optional `contactId` and `leadId`; immutable `responsibleUserId` and `createdById`; title and description; status; optional Task `dueAt`; `occurredAt`; completion/cancellation UTC timestamps and actor IDs; revision; and creation/update timestamps. Website fields and payload remain deferred to Task 10. Retention remains OPEN. Avoid collecting unnecessary personal data.
 
 **Relationships and validation:** optional references must resolve and be accessible to the relevant workflow. Website visitor/session identity may be anonymous; do not infer a person from IP. Reject or ignore duplicate event identities before applying any score side effect. Ensure manual source cannot enter the intent scoring path.
 
-**Lifecycle:** website/activity retention durations are OPEN. Important history should be preserved according to the eventual retention policy; no TTL deletion is approved.
+**Lifecycle:** only Pending manual activities may be edited/completed/cancelled; Completed/Cancelled are terminal. Company/contact/lead associations and responsible owner are immutable. Append lifecycle audit events; never permanently delete through the API. Website/activity retention durations are OPEN; no TTL deletion is approved.
 
 ### 3.6 `campaigns` — Campaigns
 
@@ -216,9 +222,11 @@ These indexes are candidates for query/integrity review, not a statement that in
 | `leads` | `{ companyId: 1, stage: 1 }` | Company lead list and stage filters; proposed. |
 | `leads` | `{ primaryContactId: 1 }` | Contact-to-lead lookup and consistency checks; proposed. |
 | `leads` | `{ companyId: 1, primaryContactId: 1, stage: 1 }` non-unique | Candidate duplicate review. Duplicate matching rules are OPEN; never make this unique or auto-merge. |
-| `activities` | `{ companyId: 1, occurredAt: -1 }`, plus analogous contact/lead indexes | Chronological activity history for a record. Optional-reference index behavior should be verified with actual queries; proposed. |
+| `activities` | `{ companyId: 1, occurredAt: -1, _id: -1 }`, `{ contactId: 1, occurredAt: -1, _id: -1 }`, `{ leadId: 1, occurredAt: -1, _id: -1 }` | Implemented indexes for scoped timelines. |
+| `activities` | `{ responsibleUserId: 1, status: 1, dueAt: 1 }`, `{ companyId: 1, status: 1, dueAt: 1 }`, `{ source: 1, status: 1, dueAt: 1 }` | Implemented indexes for upcoming/overdue queues. |
 | `activities` | `{ visitorId: 1, sessionId: 1, occurredAt: -1 }` | Visitor/session activity lookup and distinct-session repeat scoring; proposed. |
 | `activities` | `{ source: 1, eventId: 1 }` unique/partial, if event IDs are source-scoped | Website event deduplication. Exact key scope and uniqueness policy are **OPEN**; validate retries and any event forms without an ID. |
+| `activityhistories` | `{ activityId: 1, createdAt: 1, _id: 1 }` | Implemented deterministic append-only Activity lifecycle history. |
 | `campaignAccounts` | `{ campaignId: 1, companyId: 1 }` unique | Enforces approved one-association-per-campaign/company integrity. Required. |
 | `campaignAccounts` | `{ campaignId: 1, status: 1 }` | Campaign member status reporting; proposed. |
 | `tasks` | `{ assigneeId: 1, status: 1, dueAt: 1 }` | Assigned task lists and due/reminder processing; proposed. Overdue remains derived from due date. |

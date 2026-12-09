@@ -9,6 +9,8 @@ import { createContactsRouter } from '../transport/routes/contacts.routes.js';
 import { createContactsRuntime } from '../modules/contacts/index.js';
 import { createLeadsRouter } from '../transport/routes/leads.routes.js';
 import { createLeadsRuntime } from '../modules/leads/index.js';
+import { createActivitiesRouter } from '../transport/routes/activities.routes.js';
+import { createActivitiesRuntime } from '../modules/activities/index.js';
 
 export function registerRoutes(app, { databaseAdapter, authRuntime, config }) {
   app.use('/api/v1/health', createHealthRouter({ databaseAdapter }));
@@ -31,6 +33,13 @@ export function registerRoutes(app, { databaseAdapter, authRuntime, config }) {
   });
   app.use('/api/v1', createContactsRouter({ authRuntime, contactsRuntime }));
   app.use('/api/v1/leads', createLeadsRouter({ authRuntime, leadsRuntime }));
+  const activitiesRuntime = createActivitiesRuntime({
+    companiesRuntime,
+    contactsRuntime,
+    leadsRuntime,
+    employeeDirectory: authRuntime.employeeDirectory,
+  });
+  app.use('/api/v1', createActivitiesRouter({ authRuntime, activitiesRuntime }));
   app.use(
     '/api/v1/companies',
     createCompaniesRouter({

@@ -120,6 +120,8 @@ function startApi({
           },
         },
       });
+    if (url.endsWith('/auth/password-resets/complete'))
+      return jsonResponse(200, { data: { completed: true } });
     if (url.endsWith('/auth/me'))
       return jsonResponse(200, {
         data: {
@@ -188,6 +190,39 @@ describe('MarketPulse authentication application', () => {
       /authentication could not be completed/i,
     );
     expect(screen.queryByText(/account does not exist/i)).not.toBeInTheDocument();
+  });
+
+  it('completes a one-time password reset, revokes the current client session, and returns to sign-in', async () => {
+    const calls = startApi({ restore: true });
+    window.history.replaceState(null, '', '/#reset=one-time-reset');
+    render(<App />);
+
+    await screen.findByRole('heading', { name: 'Choose a new password' });
+    fireEvent.change(screen.getByLabelText('New password'), {
+      target: { value: 'a secure new passphrase' },
+    });
+    fireEvent.change(screen.getByLabelText('Confirm new password'), {
+      target: { value: 'a different passphrase' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Update password' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/passwords do not match/i);
+    expect(calls.some(({ url }) => url.endsWith('/auth/password-resets/complete'))).toBe(false);
+
+    fireEvent.change(screen.getByLabelText('Confirm new password'), {
+      target: { value: 'a secure new passphrase' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Update password' }));
+
+    expect(await screen.findByRole('heading', { name: /welcome back/i })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/password updated/i);
+    const completionCall = calls.find(({ url }) => url.endsWith('/auth/password-resets/complete'));
+    expect(completionCall.options.method).toBe('POST');
+    expect(JSON.parse(completionCall.options.body)).toEqual({
+      token: 'one-time-reset',
+      password: 'a secure new passphrase',
+    });
+    expect(calls.some(({ url }) => url.endsWith('/auth/logout'))).toBe(true);
+    expect(screen.queryByText('employee@example.test')).not.toBeInTheDocument();
   });
 
   it('logs in and enters the protected shell using backend identity data', async () => {
@@ -352,9 +387,22 @@ describe('MarketPulse authentication application', () => {
       });
       fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
       expect(await screen.findAllByText(role)).not.toHaveLength(0);
-      if (role === 'Admin')
+      if (role === 'Admin') {
         expect(screen.queryByRole('button', { name: /security/i })).not.toBeInTheDocument();
-      else expect(screen.getByRole('button', { name: /security/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /employees/i })).toBeInTheDocument();
+      } else {
+        expect(screen.getByRole('button', { name: /security/i })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /employees/i })).not.toBeInTheDocument();
+      }
+      if (role === 'Marketing Manager') {
+        expect(screen.queryByRole('button', { name: /^leads$/i })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /sales pipeline/i })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^activities$/i })).not.toBeInTheDocument();
+      } else {
+        expect(screen.getByRole('button', { name: /^leads$/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /sales pipeline/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^activities$/i })).toBeInTheDocument();
+      }
     },
   );
 

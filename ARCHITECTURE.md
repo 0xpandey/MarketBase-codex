@@ -163,9 +163,11 @@ Authorized users create or update a company through Companies, which validates a
 
 Company and contact records can be archived and reactivated. Permanent deletion is prevented while dependencies exist. Manual company/contact merge is an advanced P1 data operation requiring a preview, explicit conflict resolution, a transaction, audit, and preservation of history and references. Search applies authorization before returning results. Search, filters, and pagination are core P0 capabilities; pagination strategy remains deferred. Important changes produce audit history.
 
-### 10.2 Website tracking
+### 10.2 Activities and website tracking
 
-Tracking supports anonymous browser-generated visitor IDs, session IDs, and known visitors after an enquiry submission. When a later known identity matches the same browser identity, eligible prior anonymous activities may be associated. IP address alone must never establish identity. Events carry an idempotency key or equivalent unique event identity so retries do not duplicate activity or score. Website and manual activities share the Activities collection. Every activity records a `source` value of `website` or `manual`; only eligible website activities affect buying intent, and manual activities never contribute to the buying-intent score. Consent, cookie lifetime, and tracking retention details remain subject to privacy and retention decisions.
+One Activities collection stores Website events and Manual sales activities. Sources are `Manual` and `Website`; only eligible Website events affect buying intent, and Manual activities never contribute. Website tracking supports anonymous browser-generated visitor IDs, session IDs, and known visitors after an enquiry submission. When a later known identity matches the same browser identity, eligible prior anonymous events may be associated. IP address alone must never establish identity. Events carry an idempotency key or equivalent unique event identity so retries do not duplicate activity or score. Consent, cookie lifetime, and tracking retention details remain subject to privacy and retention decisions.
+
+Manual activity types are Call, Meeting, Email, Note, and Task. Statuses are Pending, Completed, and Cancelled. A Manual activity belongs to one Company and may reference one Contact and one Lead; every reference must belong to the same Company. Manual activities require one responsible active Sales Representative. Admin and Sales Manager have workspace-wide sales activity access. A Sales Representative may read activities within currently authorized record scope and may mutate only their own activities within that scope; new activities by a representative are self-assigned. Marketing Managers have no Manual sales activity access. Calls, Meetings, Emails, and Notes may be logged as completed historical activities. Tasks start Pending and require a due date. Only Pending Manual activities may be edited, completed, or cancelled; Completed and Cancelled are terminal. Completion/cancellation stores UTC time and actor, and lifecycle changes append immutable history. Overdue is derived from Pending status and due date. Revision-based optimistic concurrency is required. Ownership cannot be changed silently; permanent deletion is not allowed. New activities are rejected for archived or inaccessible associated records, while existing history is preserved. Website ingestion, Website-specific associations, and Marketing access to Website activities are deferred to Task 10.
 
 ### 10.3 Buying intent engine
 
@@ -211,9 +213,10 @@ erDiagram
   USERS ||--o{ LEADS : assigned_to
   COMPANIES ||--o{ CAMPAIGN_ACCOUNTS : targeted_by
   CAMPAIGNS ||--o{ CAMPAIGN_ACCOUNTS : selects
-  COMPANIES o|--o{ ACTIVITIES : contextualizes
+  COMPANIES ||--o{ ACTIVITIES : contextualizes
   CONTACTS o|--o{ ACTIVITIES : contextualizes
   LEADS o|--o{ ACTIVITIES : contextualizes
+  USERS ||--o{ ACTIVITIES : responsible_for
   USERS ||--o{ TASKS : assigned_to
   USERS ||--o{ NOTIFICATIONS : receives
 ```
@@ -341,6 +344,7 @@ Priority does not override explicit exclusions or open decisions. Campaign metri
 | A-15 | P1 import/export operations require preview, validation, idempotency, authorization, formula-injection protection, and operation history. |
 | A-16 | P0 tasks include priority; dashboard date filters, period comparisons, and role-aware persistent alerts follow Sections 10 and 13. |
 | A-17 | Integration credentials are encrypted at rest and protected by scoped permissions, validation, rate limiting, and audit logging. |
+| A-18 | Manual Activity contract, record associations, role visibility, lifecycle, immutable history, revision conflicts, and website deferrals follow Section 10.2 and ADR-009. |
 
 ### Deferred decisions
 

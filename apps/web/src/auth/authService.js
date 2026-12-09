@@ -151,6 +151,9 @@ export function createAuthService({ api, coordinator, now = () => Date.now() }) 
         return Object.freeze({ kind: 'authenticated', session: nextSession });
       });
     },
+    completePasswordReset(token, password) {
+      return api.completePasswordReset(token, password);
+    },
     async startAdminEnrollment(challengeToken) {
       return withCsrfAction((token) => api.startAdminEnrollment(challengeToken, token));
     },

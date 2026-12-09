@@ -47,6 +47,7 @@ export function createLeadsRouter({ authRuntime, leadsRuntime }) {
         search: z.string().trim().min(1).max(100).optional(),
         stage: z.enum(stages).optional(),
         companyId: oid.optional(),
+        assignedRepId: oid.optional(),
         sortBy: z
           .enum(['createdAt', 'updatedAt', 'stage', 'expectedCloseDate'])
           .default('updatedAt'),

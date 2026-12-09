@@ -39,6 +39,8 @@ export function createAuthApi({
     request,
     acceptInvitation: (token, password) =>
       request('/auth/invitations/accept', { method: 'POST', body: { token, password } }),
+    completePasswordReset: (token, password) =>
+      request('/auth/password-resets/complete', { method: 'POST', body: { token, password } }),
     bootstrapCsrf: () => request('/auth/csrf'),
     login: (email, password) =>
       request('/auth/login', { method: 'POST', body: { email, password } }),

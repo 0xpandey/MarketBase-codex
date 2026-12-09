@@ -7,3 +7,9 @@ coverage/
 !.env.example
 npm-debug.log*
 .DS_Store
+.agents/logs/
+.agents/memory/
+.agents/skills/
+.agents/*.local.*
+.codex/*
+!.codex/config.toml

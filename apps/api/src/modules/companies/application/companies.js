@@ -51,6 +51,11 @@ export function createCompaniesService({
           }
         : null;
     },
+    async listAccessibleCompanyIds({ actor }) {
+      if (actor.role === 'Marketing Manager') return [];
+      const filter = actor.role === 'Sales Representative' ? { assignedRepId: actor.userId } : {};
+      return companies.listAccessibleIds(filter).then((ids) => ids.map(String));
+    },
     async create({ input, actor }) {
       const normalizedName = normalizeCompanyName(input.name);
       const { website, domain: normalizedDomain } = normalizeWebsite(input.website);

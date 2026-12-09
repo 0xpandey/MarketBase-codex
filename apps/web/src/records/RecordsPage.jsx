@@ -1,10 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import ActivityTimeline from '../activities/ActivityTimeline.jsx';
+import EmptyState from '../components/EmptyState.jsx';
 
 const stages = ['New', 'Contacted', 'Qualified', 'Proposal', 'Negotiation', 'Converted', 'Lost'];
 const messageFor = (error) =>
   error?.response?.data?.error?.message ?? error?.message ?? 'Unable to complete the request.';
 
-export default function RecordsPage({ kind, auth, user, initialCompanyId, startCreate }) {
+export default function RecordsPage({
+  kind,
+  auth,
+  user,
+  initialCompanyId,
+  startCreate,
+  openLeadId,
+  onLeadOpened,
+}) {
   const isContact = kind === 'contacts';
   const [companies, setCompanies] = useState([]);
   const [items, setItems] = useState([]);
@@ -60,6 +70,27 @@ export default function RecordsPage({ kind, auth, user, initialCompanyId, startC
   useEffect(() => {
     if (startCreate) setMode('create');
   }, [startCreate]);
+  useEffect(() => {
+    if (kind !== 'leads' || !openLeadId) return;
+    let active = true;
+    request(`/leads/${openLeadId}`)
+      .then((data) => {
+        if (!active) return;
+        const lead = data?.lead;
+        if (lead) {
+          setSelected(lead);
+          setCompanyId(lead.companyId);
+          setMode('detail');
+        }
+        onLeadOpened?.();
+      })
+      .catch((cause) => {
+        if (active) setError(messageFor(cause));
+      });
+    return () => {
+      active = false;
+    };
+  }, [kind, openLeadId, onLeadOpened, request]);
   useEffect(() => {
     load(1);
   }, [load]);
@@ -145,11 +176,31 @@ export default function RecordsPage({ kind, auth, user, initialCompanyId, startC
   }, [isContact, mode, companyId, loadContacts]);
   const canWrite = user.role !== 'Marketing Manager';
   const companyName = useMemo(() => new Map(companies.map((c) => [c._id, c.name])), [companies]);
+  const detailFields = isContact
+    ? [
+        ['Email', selected?.email],
+        ['Title', selected?.title],
+        ['Phone', selected?.phone],
+        ['Company', companyName.get(selected?.companyId) ?? 'Company record'],
+        ['Created', selected?.createdAt ? new Date(selected.createdAt).toLocaleDateString() : null],
+      ]
+    : [
+        ['Company', companyName.get(selected?.companyId) ?? 'Company record'],
+        ['Lead source', selected?.source],
+        ['Stage', selected?.stage],
+        ['Owner', selected?.assignedRepId === user.id ? 'You' : 'Assigned representative'],
+        ['Estimated value', selected?.estimatedValue],
+        [
+          'Expected close',
+          selected?.expectedCloseDate
+            ? new Date(selected.expectedCloseDate).toLocaleDateString()
+            : null,
+        ],
+      ];
   return (
     <section className="companies-page records-page">
       <div className="page-heading">
         <div>
-          <p className="kicker">CUSTOMER RELATIONSHIPS</p>
           <h1>{isContact ? 'Contacts' : 'Leads'}</h1>
           <p>
             {isContact
@@ -181,7 +232,7 @@ export default function RecordsPage({ kind, auth, user, initialCompanyId, startC
         </p>
       )}
       {mode === 'detail' && selected ? (
-        <section className="company-panel">
+        <section className="company-panel record-detail">
           <button className="text-button" onClick={() => setMode('list')}>
             ← All {kind}
           </button>
@@ -192,17 +243,12 @@ export default function RecordsPage({ kind, auth, user, initialCompanyId, startC
             </button>
           )}
           <dl className="company-facts">
-            {Object.entries(selected)
-              .filter(
-                ([key]) =>
-                  !['_id', '__v', 'revision', 'createdAt', 'updatedAt', 'history'].includes(key),
-              )
-              .map(([key, value]) => (
-                <div key={key}>
-                  <dt>{key}</dt>
-                  <dd>{String(value ?? '—')}</dd>
-                </div>
-              ))}
+            {detailFields.map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{String(value ?? 'Not set')}</dd>
+              </div>
+            ))}
           </dl>
           {selected.history?.length > 0 && (
             <section className="history-section">
@@ -219,6 +265,13 @@ export default function RecordsPage({ kind, auth, user, initialCompanyId, startC
                 ))}
               </ol>
             </section>
+          )}
+          {user.role !== 'Marketing Manager' && (
+            <ActivityTimeline
+              key={`record-timeline-${selected._id}`}
+              auth={auth}
+              path={`/${isContact ? 'contacts' : 'leads'}/${selected._id}/activities`}
+            />
           )}
           {isContact && canWrite && (
             <div className="detail-actions">
@@ -602,9 +655,16 @@ export default function RecordsPage({ kind, auth, user, initialCompanyId, startC
               </p>
             )}
             {!loading && !error && !items.length && (
-              <p className="company-state">
-                {isContact && !companyId ? 'Choose an accessible company.' : `No ${kind} found.`}
-              </p>
+              <EmptyState
+                title={
+                  isContact && !companyId ? 'Choose an accessible company.' : `No ${kind} found.`
+                }
+                description={
+                  isContact && !companyId
+                    ? 'Select a company to view its authorized contacts.'
+                    : `Adjust your search or filters${canWrite ? `, or add a ${isContact ? 'contact' : 'lead'}` : ''}.`
+                }
+              />
             )}
           </div>
           <div className="pagination">

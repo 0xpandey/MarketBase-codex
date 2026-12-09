@@ -89,6 +89,33 @@ describe('Leads service', () => {
     expect(leads.count.mock.calls[0][0]).toEqual({ assignedRepId: 'rep-1' });
   });
 
+  it('allows only sales managers to filter the pipeline by representative', async () => {
+    const leads = { list: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0) };
+    const service = createLeadsService({
+      leads,
+      companies: {},
+      contacts: {},
+      employeeDirectory: {},
+    });
+    await service.list({
+      query: { page: 1, limit: 20, assignedRepId: 'rep-2', sortBy: 'updatedAt', sortOrder: 'desc' },
+      actor: { userId: 'manager-1', role: 'Sales Manager' },
+    });
+    expect(leads.count).toHaveBeenCalledWith({ assignedRepId: 'rep-2' }, null);
+    await expect(
+      service.list({
+        query: {
+          page: 1,
+          limit: 20,
+          assignedRepId: 'rep-2',
+          sortBy: 'updatedAt',
+          sortOrder: 'desc',
+        },
+        actor: { userId: 'rep-1', role: 'Sales Representative' },
+      }),
+    ).rejects.toThrow(/not permitted/i);
+  });
+
   it.each(['Converted', 'Lost'])(
     'keeps %s leads terminal and rejects edits/transitions',
     async (stage) => {

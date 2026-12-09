@@ -3,6 +3,8 @@ import { AuthApiError, createAuthApi } from './auth/authApi.js';
 import { createAuthService } from './auth/authService.js';
 import CompaniesPage from './companies/CompaniesPage.jsx';
 import RecordsPage from './records/RecordsPage.jsx';
+import SalesPipelinePage from './leads/SalesPipelinePage.jsx';
+import ActivitiesPage from './activities/ActivitiesPage.jsx';
 import EmployeesPage from './employees/EmployeesPage.jsx';
 import {
   createAuthRefreshCoordinator,
@@ -23,10 +25,92 @@ function Brand() {
   return (
     <div className="brand">
       <span className="brand-mark" aria-hidden="true">
-        M
+        <svg viewBox="0 0 24 24" fill="none">
+          <path d="M12 2.8 21.2 8v8L12 21.2 2.8 16V8L12 2.8Z" />
+          <path d="m7.5 9.4 4.5-2.6 4.5 2.6v5.2L12 17.2l-4.5-2.6V9.4Z" />
+          <path d="m3.6 8.5 4 2.3m8.8 0 4-2.3M8 13.2l4 2.3 4-2.3" />
+        </svg>
       </span>
       <span>MarketPulse</span>
     </div>
+  );
+}
+
+function NavIcon({ name }) {
+  const paths = {
+    companies: (
+      <>
+        <rect x="3" y="7" width="18" height="14" rx="2" />
+        <path d="M8 7V4h8v3M8 11v2m4-2v2m4-2v2M8 16v2m4-2v2m4-2v2" />
+      </>
+    ),
+    contacts: (
+      <>
+        <circle cx="9" cy="8" r="3" />
+        <path d="M3.5 20a5.5 5.5 0 0 1 11 0M16 5.5a3 3 0 0 1 0 5.8M17 14a5 5 0 0 1 3.5 4.8" />
+      </>
+    ),
+    leads: (
+      <>
+        <path d="M4 19V5m0 14h17M8 15l4-4 3 2 5-6" />
+        <path d="M16 7h4v4" />
+      </>
+    ),
+    pipeline: (
+      <>
+        <rect x="3" y="4" width="5" height="16" rx="1" />
+        <rect x="10" y="4" width="5" height="10" rx="1" />
+        <rect x="17" y="4" width="5" height="13" rx="1" />
+      </>
+    ),
+    activities: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2M8 3l-2 2m10-2 2 2" />
+      </>
+    ),
+    employees: (
+      <>
+        <circle cx="9" cy="8" r="3" />
+        <path d="M3.5 20a5.5 5.5 0 0 1 11 0m1-10a3 3 0 1 0 0-6m1.5 10a5 5 0 0 1 4.5 5" />
+      </>
+    ),
+    security: (
+      <>
+        <rect x="5" y="10" width="14" height="11" rx="2" />
+        <path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3" />
+      </>
+    ),
+  };
+  return (
+    <svg
+      className="nav-icon"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {paths[name]}
+    </svg>
+  );
+}
+
+function NavigationItem({ active, icon, children, onClick, collapsed = false }) {
+  return (
+    <button
+      className={`nav-item${active ? ' active' : ''}`}
+      type="button"
+      onClick={onClick}
+      aria-current={active ? 'page' : undefined}
+      aria-label={children}
+      title={collapsed ? children : undefined}
+    >
+      <NavIcon name={icon} />
+      <span className="nav-label">{children}</span>
+    </button>
   );
 }
 
@@ -56,7 +140,6 @@ function AuthCard({ children, step = 'Secure employee access' }) {
         <div className="aside-content">
           <Brand />
           <div className="aside-copy">
-            <p className="kicker">Sales and marketing workspace</p>
             <h1>Clarity for every customer conversation.</h1>
             <p>Sign in to your MarketPulse employee workspace.</p>
           </div>
@@ -68,8 +151,8 @@ function AuthCard({ children, step = 'Secure employee access' }) {
           <Brand />
         </div>
         <div className="auth-card">
-          <p className="kicker">{step}</p>
           {children}
+          <p className="auth-card-step">{step}</p>
         </div>
         <p className="auth-footnote">MarketPulse · Secure employee access</p>
       </section>
@@ -77,13 +160,18 @@ function AuthCard({ children, step = 'Secure employee access' }) {
   );
 }
 
-function Login({ onSubmit, busy, error, disabled }) {
+function Login({ onSubmit, busy, error, disabled, notice }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   return (
     <>
       <h2>Welcome back</h2>
       <p className="form-intro">Use your employee credentials to continue.</p>
+      {notice && (
+        <p className="success-note" role="status">
+          {notice}
+        </p>
+      )}
       <form
         className="form-stack"
         onSubmit={(event) => {
@@ -213,6 +301,82 @@ function InvitationActivation({ token, onComplete }) {
   );
 }
 
+function PasswordResetCompletion({ token, onComplete }) {
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function submit(event) {
+    event.preventDefault();
+    setError('');
+    if (password !== confirmation) {
+      setError('The passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await createAuthApi().completePasswordReset(token, password);
+      setPassword('');
+      setConfirmation('');
+      await onComplete();
+    } catch (cause) {
+      setError(
+        cause?.code === 'PASSWORD_RESET_INVALID'
+          ? 'This reset link is invalid, expired, or already used. Ask your administrator for a new link.'
+          : cause?.status === 429
+            ? 'Too many attempts were made with this link. Ask your administrator for a new one.'
+            : 'The password could not be updated. Check the password requirements and try again.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <h2>Choose a new password</h2>
+      <p className="form-intro">
+        Use at least 12 characters and no more than 72 UTF-8 bytes. Other active sessions will be
+        signed out after the change.
+      </p>
+      <form className="form-stack" onSubmit={submit}>
+        <Field
+          id="reset-password"
+          label="New password"
+          type="password"
+          autoComplete="new-password"
+          minLength={12}
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          required
+          disabled={busy}
+        />
+        <Field
+          id="reset-password-confirmation"
+          label="Confirm new password"
+          type="password"
+          autoComplete="new-password"
+          minLength={12}
+          value={confirmation}
+          onChange={(event) => setConfirmation(event.target.value)}
+          required
+          disabled={busy}
+        />
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        <button className="button button-primary" type="submit" disabled={busy}>
+          {busy ? 'Updating password…' : 'Update password'}
+        </button>
+      </form>
+      <p className="form-note">This single-use reset link expires after 30 minutes.</p>
+    </>
+  );
+}
+
 function Challenge({ onSubmit, onBack, busy, error }) {
   const [code, setCode] = useState('');
   const [recovery, setRecovery] = useState(false);
@@ -314,7 +478,18 @@ function Codes({ codes, onContinue, title = 'Save your recovery codes' }) {
   return (
     <>
       <p className="success-icon" aria-hidden="true">
-        ✓
+        <svg
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M10 17l5-5-5-5M15 12H3" />
+          <path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" />
+        </svg>
       </p>
       <h2>{title}</h2>
       <p className="form-intro">
@@ -559,6 +734,7 @@ function Shell({ session, auth, onLogout, logoutBusy, logoutError, onWebLocksErr
   const [section, setSection] = useState('companies');
   const [relatedCompanyId, setRelatedCompanyId] = useState('');
   const [startRelatedCreate, setStartRelatedCreate] = useState(false);
+  const [openLeadId, setOpenLeadId] = useState('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const employee = session.user.role !== 'Admin';
   return (
@@ -572,56 +748,102 @@ function Shell({ session, auth, onLogout, logoutBusy, logoutError, onWebLocksErr
           aria-expanded={!sidebarCollapsed}
           onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
         >
-          {sidebarCollapsed ? '»' : '«'}
+          <svg
+            className="collapse-icon"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="m15 5-7 7 7 7" />
+          </svg>
         </button>
-        <p className="nav-caption">Workspace</p>
         <nav aria-label="Main navigation">
-          <button
-            className={`nav-item${section === 'companies' ? ' active' : ''}`}
-            type="button"
-            onClick={() => setSection('companies')}
-          >
-            <span aria-hidden="true">▦</span> Companies
-          </button>
-          <button
-            className={`nav-item${section === 'contacts' ? ' active' : ''}`}
-            type="button"
-            onClick={() => {
-              setStartRelatedCreate(false);
-              setSection('contacts');
-            }}
-          >
-            Contacts
-          </button>
-          {session.user.role !== 'Marketing Manager' && (
-            <button
-              className={`nav-item${section === 'leads' ? ' active' : ''}`}
-              type="button"
+          <div className="nav-group">
+            <p className="nav-caption">Workspace</p>
+            <NavigationItem
+              icon="companies"
+              active={section === 'companies'}
+              collapsed={sidebarCollapsed}
+              onClick={() => setSection('companies')}
+            >
+              Companies
+            </NavigationItem>
+            <NavigationItem
+              icon="contacts"
+              active={section === 'contacts'}
+              collapsed={sidebarCollapsed}
               onClick={() => {
                 setStartRelatedCreate(false);
-                setSection('leads');
+                setSection('contacts');
               }}
             >
-              Leads
-            </button>
-          )}
-          {session.user.role === 'Admin' && (
-            <button
-              className={`nav-item${section === 'employees' ? ' active' : ''}`}
-              type="button"
-              onClick={() => setSection('employees')}
-            >
-              Employees
-            </button>
-          )}
-          {employee && (
-            <button
-              className={`nav-item${section === 'security' ? ' active' : ''}`}
-              type="button"
-              onClick={() => setSection('security')}
-            >
-              <span aria-hidden="true">◇</span> Security
-            </button>
+              Contacts
+            </NavigationItem>
+          </div>
+          <div className="nav-group">
+            <p className="nav-caption">Sales</p>
+            {session.user.role !== 'Marketing Manager' && (
+              <NavigationItem
+                icon="leads"
+                active={section === 'leads'}
+                collapsed={sidebarCollapsed}
+                onClick={() => {
+                  setStartRelatedCreate(false);
+                  setSection('leads');
+                }}
+              >
+                Leads
+              </NavigationItem>
+            )}
+            {session.user.role !== 'Marketing Manager' && (
+              <NavigationItem
+                icon="pipeline"
+                active={section === 'pipeline'}
+                collapsed={sidebarCollapsed}
+                onClick={() => setSection('pipeline')}
+              >
+                Sales Pipeline
+              </NavigationItem>
+            )}
+            {session.user.role !== 'Marketing Manager' && (
+              <NavigationItem
+                icon="activities"
+                active={section === 'activities'}
+                collapsed={sidebarCollapsed}
+                onClick={() => setSection('activities')}
+              >
+                Activities
+              </NavigationItem>
+            )}
+          </div>
+          {(session.user.role === 'Admin' || employee) && (
+            <div className="nav-group">
+              <p className="nav-caption">Administration</p>
+              {session.user.role === 'Admin' && (
+                <NavigationItem
+                  icon="employees"
+                  active={section === 'employees'}
+                  collapsed={sidebarCollapsed}
+                  onClick={() => setSection('employees')}
+                >
+                  Employees
+                </NavigationItem>
+              )}
+              {employee && (
+                <NavigationItem
+                  icon="security"
+                  active={section === 'security'}
+                  collapsed={sidebarCollapsed}
+                  onClick={() => setSection('security')}
+                >
+                  Security
+                </NavigationItem>
+              )}
+            </div>
           )}
         </nav>
         <div className="sidebar-account">
@@ -639,19 +861,49 @@ function Shell({ session, auth, onLogout, logoutBusy, logoutError, onWebLocksErr
             aria-label="Sign out"
             disabled={logoutBusy}
           >
-            ↗
+            <svg
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M10 17l5-5-5-5M15 12H3" />
+              <path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" />
+            </svg>
           </button>
         </div>
       </aside>
       <main className="app-main">
         <header className="app-topbar">
-          <p>
-            {section === 'security'
-              ? 'Account security'
-              : `Workspace / ${section[0].toUpperCase()}${section.slice(1)}`}
-          </p>
+          <div className="app-topbar-context" aria-label="Page context">
+            <span>Workspace</span>
+            <svg
+              viewBox="0 0 20 20"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="m7 4 6 6-6 6" />
+            </svg>
+            <strong>
+              {section === 'security'
+                ? 'Account security'
+                : section === 'pipeline'
+                  ? 'Sales Pipeline'
+                  : `${section[0].toUpperCase()}${section.slice(1)}`}
+            </strong>
+          </div>
           <div className="topbar-user">
-            <span>{session.user.email}</span>
+            <span className="topbar-avatar" aria-hidden="true">
+              {session.user.email[0].toUpperCase()}
+            </span>
+            <span className="topbar-identity">{session.user.email}</span>
             <span className="role-pill">{session.user.role}</span>
           </div>
         </header>
@@ -665,7 +917,6 @@ function Shell({ session, auth, onLogout, logoutBusy, logoutError, onWebLocksErr
             <EmployeesPage auth={auth} />
           ) : section === 'security' && employee ? (
             <section className="content-card security-card">
-              <p className="kicker">ACCOUNT SECURITY</p>
               <h1>Protect your account</h1>
               <EmployeeSecurity auth={auth} onWebLocksError={onWebLocksError} />
             </section>
@@ -676,7 +927,24 @@ function Shell({ session, auth, onLogout, logoutBusy, logoutError, onWebLocksErr
               user={session.user}
               initialCompanyId={relatedCompanyId}
               startCreate={startRelatedCreate}
+              openLeadId={section === 'leads' ? openLeadId : ''}
+              onLeadOpened={() => setOpenLeadId('')}
             />
+          ) : section === 'pipeline' && session.user.role !== 'Marketing Manager' ? (
+            <SalesPipelinePage
+              auth={auth}
+              user={session.user}
+              onOpenLead={(leadId) => {
+                setOpenLeadId(leadId);
+                setSection('leads');
+              }}
+              onCreateLead={() => {
+                setStartRelatedCreate(true);
+                setSection('leads');
+              }}
+            />
+          ) : section === 'activities' && session.user.role !== 'Marketing Manager' ? (
+            <ActivitiesPage auth={auth} user={session.user} />
           ) : (
             <CompaniesPage
               auth={auth}
@@ -710,12 +978,16 @@ export default function App() {
   const [activationToken, setActivationToken] = useState(
     () => new URLSearchParams(window.location.hash.slice(1)).get('activate') || '',
   );
+  const [passwordResetToken, setPasswordResetToken] = useState(
+    () => new URLSearchParams(window.location.hash.slice(1)).get('reset') || '',
+  );
+  const [resetNotice, setResetNotice] = useState('');
   const serviceRef = useRef(null);
 
   useEffect(() => {
-    if (activationToken)
+    if (activationToken || passwordResetToken)
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
-  }, [activationToken]);
+  }, [activationToken, passwordResetToken]);
 
   useEffect(() => {
     let active = true;
@@ -793,6 +1065,7 @@ export default function App() {
   async function submitLogin(email, password) {
     setBusy(true);
     setFormError('');
+    setResetNotice('');
     setLogoutError('');
     try {
       const result = await auth.login(email, password);
@@ -860,6 +1133,27 @@ export default function App() {
     }
   }
 
+  async function finishPasswordReset() {
+    if (session && auth) {
+      try {
+        await auth.logout();
+      } catch {
+        // Reset completion already revoked every session on the server.
+      }
+    }
+    setPasswordResetToken('');
+    setSession(null);
+    setRecoveryCodes(null);
+    setStatus('unauthenticated');
+    setResetNotice('Password updated. Sign in with your new password.');
+  }
+
+  if (passwordResetToken)
+    return (
+      <AuthCard step="One-time password reset">
+        <PasswordResetCompletion token={passwordResetToken} onComplete={finishPasswordReset} />
+      </AuthCard>
+    );
   if (status === 'loading') return <Loading />;
   if (status === 'error')
     return (
@@ -940,7 +1234,13 @@ export default function App() {
           {logoutError}
         </p>
       )}
-      <Login onSubmit={submitLogin} busy={busy} error={formError} disabled={!auth} />
+      <Login
+        onSubmit={submitLogin}
+        busy={busy}
+        error={formError}
+        disabled={!auth}
+        notice={resetNotice}
+      />
     </AuthCard>
   );
 }

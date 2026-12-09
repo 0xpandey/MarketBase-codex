@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AuthApiError } from '../auth/authApi.js';
 import { createCompaniesApi } from './companiesApi.js';
+import ActivityTimeline from '../activities/ActivityTimeline.jsx';
+import EmptyState from '../components/EmptyState.jsx';
 
 const blank = {
   name: '',
@@ -341,7 +343,6 @@ export default function CompaniesPage({ auth, user, onNavigate }) {
     <section className="companies-page">
       <div className="page-heading">
         <div>
-          <p className="kicker">CUSTOMER RELATIONSHIPS</p>
           <h1>Companies</h1>
           <p>Manage company profiles and ownership across your workspace.</p>
         </div>
@@ -414,7 +415,6 @@ export default function CompaniesPage({ auth, user, onNavigate }) {
           </button>
           <div className="detail-heading">
             <div>
-              <p className="kicker">COMPANY PROFILE</p>
               <h2>
                 {selected.name}{' '}
                 {selected.archivedAt && <span className="status-badge archived">Archived</span>}
@@ -525,6 +525,15 @@ export default function CompaniesPage({ auth, user, onNavigate }) {
               ) : (
                 <p>No leads linked to this company.</p>
               )}
+            </section>
+          )}
+          {user.role !== 'Marketing Manager' && (
+            <section className="history-section">
+              <ActivityTimeline
+                key={`company-timeline-${selected._id}`}
+                auth={auth}
+                path={`/companies/${selected._id}/activities`}
+              />
             </section>
           )}
           {user.role !== 'Marketing Manager' && (
@@ -685,7 +694,10 @@ export default function CompaniesPage({ auth, user, onNavigate }) {
               </p>
             )}
             {!loading && !error && companies.length === 0 && (
-              <p className="company-state">No companies found. Add a company to get started.</p>
+              <EmptyState
+                title="No companies found."
+                description="Adjust the filters or add a company to start building your account list."
+              />
             )}
           </div>
           <div className="pagination">

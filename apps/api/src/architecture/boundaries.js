@@ -76,7 +76,7 @@ export function inspectModuleImport(fromPath, toPath, specifier = '') {
   }
   if (
     source?.layer === 'public' &&
-    ['contacts', 'leads'].includes(source.name) &&
+    ['activities', 'contacts', 'leads'].includes(source.name) &&
     target?.name === source.name &&
     target.layer === 'infrastructure' &&
     target.normalized.endsWith(`/${source.name}/infrastructure/runtime.js`)

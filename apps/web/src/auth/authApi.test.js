@@ -83,6 +83,23 @@ describe('authentication API client', () => {
     });
   });
 
+  it('completes a password reset through the existing unauthenticated one-time credential endpoint', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(response(200, { data: { completed: true } }));
+    const api = createAuthApi({ baseUrl: '/api/v1', fetchImpl });
+
+    await api.completePasswordReset('one-time-reset-token', 'a secure replacement passphrase');
+
+    expect(fetchImpl).toHaveBeenCalledWith('/api/v1/auth/password-resets/complete', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        token: 'one-time-reset-token',
+        password: 'a secure replacement passphrase',
+      }),
+    });
+  });
+
   it('exposes only safe status and code metadata from API failures', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(
       response(401, {

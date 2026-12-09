@@ -112,6 +112,9 @@ export function createCompanyRepository(model = Company) {
         .select('+normalizedName +normalizedDomain')
         .lean();
     },
+    async listAccessibleIds(filter) {
+      return model.find(filter).distinct('_id');
+    },
   });
 }
 

@@ -325,13 +325,21 @@ Contact merge is P1 and omitted from this P0 inventory.
 
 ### 7.6 Activities and website tracking
 
-| Method | Proposed path | Purpose | Role/access expectation | Priority / schema status |
-|---|---|---|---|---|
-| `GET` | `/api/v1/activities` | Query accessible manual/website activity by related record and time. | Admin; sales roles by record access; other access only where explicitly authorized. | P0; filters/pagination OPEN |
-| `POST` | `/api/v1/activities` | Record a manual sales activity. | Authorized employee within record scope; Marketing Manager write scope not inferred. | P0; payload OPEN; manual source never scores |
-| `POST` | `/api/v1/tracking/events` | Accept eligible website event with visitor/session identity and idempotency. | Anonymous/known tracking boundary; rate-limited and validated; no IP-only identity. | P0; payload/security contract OPEN |
+Task 09 manual Activity operations are implemented. Sources are `Manual` and `Website`; the following endpoints expose Manual activities only. Website ingestion and website-specific association/Marketing access are deferred to Task 10.
 
-Website event type set, consent, event-key scope, and anonymous endpoint abuse controls require implementation-level contracts.
+| Method | Path | Behavior |
+|---|---|---|
+| `GET` | `/api/v1/activities` | Search and paginate manual activities. Filters: `companyId`, `contactId`, `leadId`, `type` (`Call`, `Meeting`, `Email`, `Note`, `Task`), `status` (`Pending`, `Completed`, `Cancelled`), and `bucket` (`upcoming`, `overdue`, `completed`, `cancelled`). Search matches title/description. Sorts: `occurredAt`, `dueAt`, `createdAt`. Page defaults to 1, limit 20, maximum 100. |
+| `POST` | `/api/v1/activities` | Create a manual activity with required `companyId`, `type`, and `title`; optional `contactId`, `leadId`, `description`, `dueAt`, `occurredAt`, and (Admin/Sales Manager only) `responsibleUserId`. Task requires `dueAt` and starts Pending. Call/Meeting/Email/Note are recorded Completed with current actor/time. Representative creators are assigned to themselves. Admin/Manager owner defaults to the Company's current Sales Representative if not supplied. |
+| `GET` | `/api/v1/activities/{activityId}` | Read a manual activity and its append-only lifecycle history, subject to role and associated-record scope. Website records are not exposed through this manual API. |
+| `PATCH` | `/api/v1/activities/{activityId}` | Update `title`, `description`, or Task `dueAt`; requires `expectedRevision`. Only Pending activities may be edited. |
+| `POST` | `/api/v1/activities/{activityId}/completion` | Complete a Pending activity; requires `expectedRevision`. Stores completion time and actor and appends history. |
+| `POST` | `/api/v1/activities/{activityId}/cancellation` | Cancel a Pending activity; requires `expectedRevision`. Stores cancellation time and actor and appends history. |
+| `GET` | `/api/v1/companies/{companyId}/activities` | Paginated manual Company timeline. |
+| `GET` | `/api/v1/contacts/{contactId}/activities` | Paginated manual Contact timeline. |
+| `GET` | `/api/v1/leads/{leadId}/activities` | Paginated manual Lead timeline. |
+
+Admin and Sales Manager have workspace-wide manual sales activity access. Sales Representatives see activities for currently authorized records and may mutate only their own activities. Marketing Managers have no Manual Activity access. Inaccessible records use safe `404 NOT_FOUND`; invalid requests return `400 INVALID_REQUEST`; stale revisions return `409 VERSION_CONFLICT`; attempts to mutate terminal activities return `409 INVALID_TRANSITION`. Activities require one Company and optional same-Company Contact/Lead; archived and inaccessible associations are rejected at create time. Ownership and associations cannot be edited. No permanent delete operation exists. Overdue means `status=Pending` and `dueAt` earlier than the current UTC time. Manual activities are never sent to Buying Intent. No `/tracking/events` endpoint is implemented in Task 09.
 
 ### 7.7 Buying Intent
 
@@ -407,6 +415,12 @@ Advanced search productivity such as saved filters/views, recent search history 
 The Contacts and Leads endpoints in Sections 7.4–7.5 are implemented with the Task 08 defaults in [ADR-008](adr/ADR-008-contacts-leads-task-08.md). Contact profile writes use expected revisions. Email duplicate lookup uses NFKC, trim, and lowercase and returns only candidates whose company is accessible to the caller; no email uniqueness constraint is imposed. Contact transfer requires Admin or Sales Manager, a reason, an accessible active destination company, and no Lead reference. Contact archive/reactivation preserve history.
 
 Lead source is required free text up to 100 characters. New Lead owner comes from the current Company representative; company ownership reassignment does not update existing Leads. Duplicate company/contact pairs set `duplicateReview` for human follow-up; leads are never merged. Lead update does not change ownership; use the reassignment endpoint, which requires Admin or Sales Manager, an active Sales Representative, a reason, and appends ownership history. Any listed stage is permitted from a nonterminal stage; Converted and Lost are terminal. Every stage transition records a reason and history. `estimatedValue` is a non-negative JSON number; currency and precision conventions remain open.
+
+## Task 09 Sales Pipeline implementation
+
+`GET /api/v1/leads` supports an optional `assignedRepId` filter in addition to its existing `stage`, `companyId`, `search`, and pagination parameters. Admin and Sales Manager may apply this filter. A Sales Representative who supplies it is denied; their rows and totals remain scoped to their own assigned Leads. Marketing Managers cannot list Leads. The pipeline UI groups paginated Lead query results by the seven existing Lead stages and displays each authorized stage count; it does not persist a second stage value or create a Deal/Opportunity resource. It uses the existing Lead detail API and `POST /api/v1/leads/{leadId}/stage-transitions` with `expectedRevision` and a required reason. Existing terminal-stage restrictions and append-only Lead history apply.
+
+The approved manual Activity contract is recorded in [ADR-009](adr/ADR-009-activities-task-09.md) and specified in Section 7.6. Website ingestion and Website-specific association/Marketing access remain deferred to Task 10.
 
 The controller validates transport shape; the owning module makes the business decision and accesses its own persistence. Cross-module references use module interfaces. The API must preserve these workflows:
 

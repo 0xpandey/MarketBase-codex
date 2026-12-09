@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import EmptyState from '../components/EmptyState.jsx';
 
 const ROLES = ['Sales Manager', 'Sales Representative', 'Marketing Manager'];
 
@@ -11,6 +12,8 @@ export default function EmployeesPage({ auth }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [invitation, setInvitation] = useState(null);
+  const [passwordReset, setPasswordReset] = useState(null);
+  const [resettingUserId, setResettingUserId] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -35,6 +38,7 @@ export default function EmployeesPage({ auth }) {
     setError('');
     setNotice('');
     setInvitation(null);
+    setPasswordReset(null);
     try {
       const result = await auth.request('/users', {
         method: 'POST',
@@ -55,9 +59,32 @@ export default function EmployeesPage({ auth }) {
     }
   }
 
+  async function createPasswordReset(employee) {
+    setResettingUserId(employee.id);
+    setError('');
+    setNotice('');
+    setInvitation(null);
+    setPasswordReset(null);
+    try {
+      const result = await auth.request(`/users/${employee.id}/password-resets`, {
+        method: 'POST',
+        body: {},
+      });
+      setPasswordReset({ ...result, employee });
+      setNotice(`Password reset link created for ${employee.email}.`);
+    } catch (cause) {
+      setError(
+        cause?.code === 'PASSWORD_RESET_UNAVAILABLE'
+          ? 'A reset link is unavailable for this account.'
+          : 'Password reset link could not be created. Try again.',
+      );
+    } finally {
+      setResettingUserId('');
+    }
+  }
+
   return (
     <section className="content-card">
-      <p className="kicker">WORKSPACE ADMINISTRATION</p>
       <h1>Employees</h1>
       <p className="form-intro">
         Invite employees to activate their accounts through a one-time invitation.
@@ -98,11 +125,21 @@ export default function EmployeesPage({ auth }) {
         </p>
       )}
       {invitation?.invitationToken && (
-        <div className="setup-secret">
+        <div className="one-time-link">
           <span>One-time activation link (share securely)</span>
           <code>{`${window.location.origin}${window.location.pathname}#activate=${encodeURIComponent(invitation.invitationToken)}`}</code>
           <small>
             Expires {new Date(invitation.expiresAt).toLocaleString()} · This link is shown only now.
+          </small>
+        </div>
+      )}
+      {passwordReset?.resetToken && (
+        <div className="one-time-link">
+          <span>Password reset link for {passwordReset.employee.email} (share securely)</span>
+          <code>{`${window.location.origin}${window.location.pathname}#reset=${encodeURIComponent(passwordReset.resetToken)}`}</code>
+          <small>
+            Expires {new Date(passwordReset.expiresAt).toLocaleString()} · This one-time link is
+            shown only now. Creating another link replaces it.
           </small>
         </div>
       )}
@@ -111,7 +148,12 @@ export default function EmployeesPage({ auth }) {
           {error}
         </p>
       )}
-      <h2>Employee directory</h2>
+      <div className="section-heading employee-directory-heading">
+        <div>
+          <h2>Employee directory</h2>
+          <p>Manage account access and issue one-time reset links for active employees.</p>
+        </div>
+      </div>
       {loading ? (
         <p role="status">Loading employees…</p>
       ) : error && employees.length === 0 ? (
@@ -119,7 +161,10 @@ export default function EmployeesPage({ auth }) {
           Retry loading employees
         </button>
       ) : employees.length === 0 ? (
-        <p>No employees found.</p>
+        <EmptyState
+          title="No employees found."
+          description="Invite a teammate to give them access to the workspace."
+        />
       ) : (
         <div className="table-scroll">
           <table>
@@ -129,6 +174,7 @@ export default function EmployeesPage({ auth }) {
                 <th>Email</th>
                 <th>Role</th>
                 <th>Account status</th>
+                <th>Account actions</th>
               </tr>
             </thead>
             <tbody>
@@ -141,6 +187,18 @@ export default function EmployeesPage({ auth }) {
                     {employee.status === 'pendingActivation'
                       ? 'Pending activation'
                       : employee.status}
+                  </td>
+                  <td>
+                    {employee.status === 'active' && (
+                      <button
+                        className="button button-tertiary button-small"
+                        type="button"
+                        disabled={Boolean(resettingUserId)}
+                        onClick={() => void createPasswordReset(employee)}
+                      >
+                        {resettingUserId === employee.id ? 'Creating link…' : 'Reset password'}
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

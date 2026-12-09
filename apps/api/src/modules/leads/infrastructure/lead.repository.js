@@ -35,5 +35,6 @@ export const leadRepository = Object.freeze({
     ).lean(),
   hasContact: (id, session) => Lead.exists({ primaryContactId: id }).session(session),
   history: (id) => LeadHistory.find({ leadId: id }).sort({ createdAt: 1, _id: 1 }).lean(),
+  idsForRepresentative: (assignedRepId) => Lead.distinct('_id', { assignedRepId }),
   appendHistory: (entry, session) => LeadHistory.create([entry], session ? { session } : {}),
 });

@@ -34,6 +34,11 @@ export function createLeadsService({
     async list({ query, actor }) {
       if (actor.role === 'Marketing Manager') throw new TypeError('This action is not permitted.');
       const filter = actor.role === 'Sales Representative' ? { assignedRepId: actor.userId } : {};
+      if (query.assignedRepId) {
+        if (!salesManagers.includes(actor.role))
+          throw new TypeError('This action is not permitted.');
+        filter.assignedRepId = query.assignedRepId;
+      }
       if (query.companyId) {
         const company = await companies.getAccessibleCompany({ companyId: query.companyId, actor });
         if (!company)
@@ -43,8 +48,6 @@ export function createLeadsService({
           };
         filter.companyId = query.companyId;
       }
-      if (query.assignedRepId && salesManagers.includes(actor.role))
-        filter.assignedRepId = query.assignedRepId;
       if (query.stage) filter.stage = query.stage;
       const regex = query.search
         ? new RegExp(query.search.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'iu')
@@ -102,6 +105,10 @@ export function createLeadsService({
     async detail({ leadId, actor }) {
       const lead = await readable(leadId, actor);
       return lead ? { ...lead, history: await leads.history(leadId) } : null;
+    },
+    async listAccessibleLeadIds({ actor }) {
+      if (actor.role !== 'Sales Representative') return [];
+      return (await leads.idsForRepresentative(actor.userId)).map(String);
     },
     async update({ leadId, input, actor }) {
       const current = await readable(leadId, actor);

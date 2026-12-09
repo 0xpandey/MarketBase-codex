@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-09T05:53:52Z",
+  "title": "Design System: MarketPulse CRM",
+  "extensions": {
+    "shadows": [],
+    "motion": [
+      {
+        "name": "control-state",
+        "value": "140ms ease",
+        "purpose": "Quiet hover and state feedback for navigation and buttons."
+      }
+    ],
+    "breakpoints": [
+      { "name": "compact", "value": "400px" },
+      { "name": "navigation", "value": "760px" },
+      { "name": "mobile-layout", "value": "760px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The main action for a page or form.",
+      "html": "<button class=\"ds-button-primary\">Add company</button>",
+      "css": ".ds-button-primary { min-height: 42px; display: inline-flex; align-items: center; justify-content: center; padding: 0 14px; border: 1px solid transparent; border-radius: 7px; color: #ffffff; background: #225bc5; font: 600 13px 'DM Sans', ui-sans-serif, system-ui, sans-serif; cursor: pointer; transition: background-color 140ms ease; } .ds-button-primary:hover { background: #17479f; } .ds-button-primary:focus-visible { outline: 3px solid #75a6ff; outline-offset: 2px; } .ds-button-primary:disabled { opacity: .65; cursor: not-allowed; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "A lower emphasis action beside a primary action.",
+      "html": "<button class=\"ds-button-secondary\">Cancel</button>",
+      "css": ".ds-button-secondary { min-height: 42px; display: inline-flex; align-items: center; justify-content: center; padding: 0 14px; border: 1px solid #d5dfe8; border-radius: 7px; color: #304c64; background: #ffffff; font: 600 13px 'DM Sans', ui-sans-serif, system-ui, sans-serif; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease; } .ds-button-secondary:hover { border-color: #b8c8d8; background: #f7f9fb; } .ds-button-secondary:focus-visible { outline: 3px solid #75a6ff; outline-offset: 2px; } .ds-button-secondary:disabled { opacity: .65; cursor: not-allowed; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "A labeled search or form field with a clear focus state.",
+      "html": "<label class=\"ds-field\"><span>Company name</span><input type=\"text\" placeholder=\"Search companies\"></label>",
+      "css": ".ds-field { display: grid; gap: 7px; color: #465b6e; font: 600 12px/1.4 'DM Sans', ui-sans-serif, system-ui, sans-serif; } .ds-field input { width: 100%; min-height: 40px; padding: 9px 12px; border: 1px solid #cbd7e2; border-radius: 6px; color: #1d3549; background: #ffffff; font: 400 13px/1.5 'DM Sans', ui-sans-serif, system-ui, sans-serif; } .ds-field input:focus-visible { border-color: #4e82d7; outline: 3px solid #d7e6ff; outline-offset: 1px; }"
+    },
+    {
+      "name": "Navigation Item",
+      "kind": "nav",
+      "refersTo": "navigation-item",
+      "description": "A labeled item in the role-aware workspace rail.",
+      "html": "<button class=\"ds-nav-item\" aria-current=\"page\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"><rect x=\"3\" y=\"7\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"M8 7V4h8v3\"/></svg><span>Companies</span></button>",
+      "css": ".ds-nav-item { min-height: 44px; display: flex; align-items: center; gap: 11px; padding: 0 12px; border: 1px solid #d6e2f4; border-radius: 7px; color: #17479f; background: #e7effb; font: 600 13px 'DM Sans', ui-sans-serif, system-ui, sans-serif; cursor: pointer; } .ds-nav-item svg { width: 18px; height: 18px; flex: none; } .ds-nav-item:focus-visible { outline: 3px solid #75a6ff; outline-offset: 2px; }"
+    },
+    {
+      "name": "Status Chip",
+      "kind": "chip",
+      "refersTo": "status-success",
+      "description": "A compact labeled indicator for a record state.",
+      "html": "<span class=\"ds-status-chip\">Active</span>",
+      "css": ".ds-status-chip { display: inline-flex; align-items: center; padding: 4px 9px; border: 0; border-radius: 5px; color: #236650; background: #e5f4ee; font: 700 10px/1.4 'DM Sans', ui-sans-serif, system-ui, sans-serif; }"
+    },
+    {
+      "name": "Record Panel",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "A flat, bordered surface for record details or a focused form.",
+      "html": "<section class=\"ds-record-panel\"><h2>Company details</h2><p>Record information and related work.</p></section>",
+      "css": ".ds-record-panel { padding: 20px; border: 1px solid #dce4eb; border-radius: 9px; color: #172a3a; background: #ffffff; } .ds-record-panel h2 { margin: 0 0 12px; color: #142b3e; font: 700 19px/1.25 'Manrope', sans-serif; letter-spacing: -.015em; } .ds-record-panel p { margin: 0; color: #647587; font: 400 13px/1.5 'DM Sans', ui-sans-serif, system-ui, sans-serif; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Operational Clarity",
+    "overview": "MarketPulse is a restrained enterprise CRM. A quiet, cool canvas gives dense records room to scan, while deep navy anchors the workspace and blue marks the current location and primary action. The system favors familiar controls and clear state changes over decorative treatment.",
+    "keyCharacteristics": [
+      "Compact information hierarchy for company, contact, lead, and activity work.",
+      "A consistent outlined icon vocabulary in role-aware navigation.",
+      "Flat record surfaces with clear borders and restrained status color."
+    ],
+    "rules": [
+      {
+        "name": "The Clarity Rule",
+        "body": "Put record names and next actions first; supporting metadata stays quieter and secondary.",
+        "section": "overview"
+      },
+      {
+        "name": "The Signal Rule",
+        "body": "Use accent color to communicate an action, selection, or state. Keep inactive controls and broad surfaces neutral.",
+        "section": "colors"
+      },
+      {
+        "name": "The Record-First Rule",
+        "body": "Keep a filter, its result count, its pagination, and the records it affects visually together.",
+        "section": "layout"
+      },
+      {
+        "name": "The Flat-By-Default Rule",
+        "body": "Use surface contrast and a complete border to distinguish panels. Reserve elevation for moments that need it; tables, filters, and pipeline columns remain flat.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use blue for primary actions and current selection, with navy for structure.",
+      "Do keep field labels, table headers, status labels, and empty-state guidance consistent across modules.",
+      "Do keep mobile navigation labels visible and allow dense records to scroll without shrinking their text.",
+      "Do use focus-visible outlines and reduced-motion support for all interactive screens."
+    ],
+    "donts": [
+      "Don't add a new accent color for decoration or rely on color alone to communicate status.",
+      "Don't hide navigation names on narrow screens or make controls icon-only without an accessible name.",
+      "Don't use nested panels, ornamental metric cards, or shadows as a substitute for record hierarchy.",
+      "Don't create empty states that only say that there is no data; explain what the user can do next."
+    ]
+  }
+}
