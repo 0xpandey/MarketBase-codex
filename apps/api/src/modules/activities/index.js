@@ -12,3 +12,8 @@ export {
   WEBSITE_SIGNAL_POINTS,
   WebsiteEventValidationError,
 } from './application/websiteEngagement.js';
+export {
+  VisitorConsentConflictError,
+  VisitorConsentRequiredError,
+  createVisitorConsentService,
+} from './application/visitorConsent.js';

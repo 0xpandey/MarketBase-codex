@@ -27,8 +27,10 @@ function setup() {
       return created;
     }),
   };
+  const visitorConsent = { consume: vi.fn(async () => ({ accepted: true })) };
   const service = createWebsiteEngagementService({
     activities,
+    visitorConsent,
     hashIdentity: (value) => createHash('sha256').update(value).digest('hex'),
     withTransaction: (work) => work({ id: 'session' }),
     clock: () => new Date('2026-12-09T10:00:00.000Z'),
@@ -43,6 +45,7 @@ describe('website engagement', () => {
       eventId: 'event-1',
       visitorId: 'visitor-1',
       sessionId: 'session-1',
+      proof: 'a'.repeat(43),
       type: 'Homepage',
     };
     await expect(service.record({ input, consent: false })).rejects.toThrow(/invalid/i);
@@ -58,6 +61,7 @@ describe('website engagement', () => {
       eventId: 'event-1',
       visitorId: 'visitor-1',
       sessionId: 'session-1',
+      proof: 'a'.repeat(43),
       type: 'Homepage',
     };
     await expect(service.record({ input, consent: true })).resolves.toMatchObject({
@@ -83,6 +87,7 @@ describe('website engagement', () => {
         eventId: 'event-1',
         visitorId: 'visitor-1',
         sessionId: 'session-1',
+        proof: 'a'.repeat(43),
         type: 'Homepage',
       },
       consent: true,
@@ -92,6 +97,7 @@ describe('website engagement', () => {
         eventId: 'event-2',
         visitorId: 'visitor-1',
         sessionId: 'session-2',
+        proof: 'a'.repeat(43),
         type: 'Product page',
       },
       consent: true,
@@ -101,6 +107,7 @@ describe('website engagement', () => {
         eventId: 'event-3',
         visitorId: 'visitor-1',
         sessionId: 'session-2',
+        proof: 'a'.repeat(43),
         type: 'Pricing page',
       },
       consent: true,
@@ -116,6 +123,7 @@ describe('website engagement', () => {
     const first = {
       visitorId: 'visitor-1',
       sessionId: 'session-1',
+      proof: 'a'.repeat(43),
       type: 'Product page',
     };
     await service.record({ input: { ...first, eventId: 'event-1' }, consent: true });
@@ -139,6 +147,7 @@ describe('website engagement', () => {
       eventId: 'concurrent-event-id',
       visitorId: 'visitor-concurrent',
       sessionId: 'session-concurrent',
+      proof: 'a'.repeat(43),
       type: 'Homepage',
     };
 

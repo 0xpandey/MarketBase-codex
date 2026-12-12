@@ -38,9 +38,40 @@ export function createCompaniesService({
   ownershipEvents,
   lifecycleEvents,
   employeeDirectory,
+  notifications,
+  emitNotification,
   withTransaction,
 }) {
   return Object.freeze({
+    async dashboardSummary({ actor }) {
+      if (
+        !['Admin', 'Sales Manager', 'Sales Representative', 'Marketing Manager'].includes(
+          actor.role,
+        )
+      )
+        throw new TypeError('This action is not permitted.');
+      const scope = actor.role === 'Sales Representative' ? { assignedRepId: actor.userId } : {};
+      const filter = { ...scope, archivedAt: null };
+      const [total, statusRows] = await Promise.all([
+        companies.count(filter),
+        companies.dashboardCounts(filter),
+      ]);
+      return {
+        total,
+        byStatus: Object.fromEntries(statusRows.map(({ _id, count }) => [_id, count])),
+      };
+    },
+    async dashboardCompanyIds({ actor }) {
+      if (
+        !['Admin', 'Sales Manager', 'Sales Representative', 'Marketing Manager'].includes(
+          actor.role,
+        )
+      )
+        throw new TypeError('This action is not permitted.');
+      const filter = { archivedAt: null };
+      if (actor.role === 'Sales Representative') filter.assignedRepId = actor.userId;
+      return (await companies.listAccessibleIds(filter)).map(String);
+    },
     async findDemoEnquiryCandidates({ companyName, businessEmail }) {
       const normalizedName = normalizeCompanyName(companyName);
       let normalizedDomain;
@@ -185,7 +216,8 @@ export function createCompaniesService({
       if (typeof reason !== 'string' || !reason.trim())
         throw new CompanyAssignmentError('A reassignment reason is required.');
       const scope = {};
-      return withTransaction(async (session) => {
+      let notification = null;
+      const result = await withTransaction(async (session) => {
         const current = await companies.findByIdInSession(companyId, scope, session);
         if (!current) return null;
         if (current.revision !== expectedRevision) throw new CompanyVersionConflictError();
@@ -222,8 +254,22 @@ export function createCompaniesService({
           },
           session,
         );
+        if (notifications?.createEvent) {
+          notification = await notifications.createEvent({
+            input: {
+              recipientUserId: assignedRepId,
+              type: 'Company reassigned',
+              title: `Company assigned to you: ${updated.name}`,
+              companyId: updated._id,
+              idempotencyKey: `company-reassigned:${String(updated._id)}:${updated.revision}`,
+            },
+            session,
+          });
+        }
         return updated;
       });
+      if (notification) emitNotification?.(String(notification.recipientUserId), notification);
+      return result;
     },
     async archive({ companyId, expectedRevision, actor }) {
       return withTransaction(async (session) => {

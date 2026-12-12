@@ -115,6 +115,13 @@ export function createCompanyRepository(model = Company) {
     async listAccessibleIds(filter) {
       return model.find(filter).distinct('_id');
     },
+    async dashboardCounts(filter) {
+      return model.aggregate([
+        { $match: filter },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+        { $sort: { _id: 1 } },
+      ]);
+    },
   });
 }
 

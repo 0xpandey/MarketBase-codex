@@ -14,7 +14,9 @@ export const envSchema = z
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     API_HOST: z.string().min(1).default('127.0.0.1'),
     API_PORT: z.coerce.number().int().min(1).max(65535).default(5000),
-    MONGODB_URI: z.string().min(1).default('mongodb://127.0.0.1:27017/marketpulse'),
+    MONGODB_URI: z.string().min(1).optional(),
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
+    PUBLIC_COLLECTION_ENABLED: z.enum(['true', 'false']).optional(),
     LOG_LEVEL: z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
       .default('info'),
@@ -86,6 +88,32 @@ export const envSchema = z
         message: 'must list one or more exact origins in production',
       });
     }
+    if (config.NODE_ENV === 'production') {
+      for (const key of ['JWT_ACCESS_SECRET', 'CSRF_SECRET', 'MONGODB_URI']) {
+        if (!config[key]?.trim())
+          context.addIssue({ code: 'custom', path: [key], message: 'is required in production' });
+      }
+      if (config.TRUST_PROXY_HOPS < 1) {
+        context.addIssue({
+          code: 'custom',
+          path: ['TRUST_PROXY_HOPS'],
+          message: 'must be at least 1 behind the required HTTPS reverse proxy',
+        });
+      }
+      if (config.MONGODB_URI) {
+        try {
+          const databaseUri = new URL(config.MONGODB_URI);
+          if (!['mongodb:', 'mongodb+srv:'].includes(databaseUri.protocol) || !databaseUri.hostname)
+            throw new Error('invalid database URI');
+        } catch {
+          context.addIssue({
+            code: 'custom',
+            path: ['MONGODB_URI'],
+            message: 'must be a valid MongoDB connection URI',
+          });
+        }
+      }
+    }
     if (config.CORS_ALLOWED_ORIGINS?.trim()) {
       for (const origin of config.CORS_ALLOWED_ORIGINS.split(',').map((value) => value.trim())) {
         try {
@@ -115,6 +143,11 @@ if (!parsed.success) {
 }
 
 const runtimeConfig = parsed.data;
+runtimeConfig.MONGODB_URI ??= 'mongodb://127.0.0.1:27017/marketpulse';
+runtimeConfig.PUBLIC_COLLECTION_ENABLED =
+  runtimeConfig.PUBLIC_COLLECTION_ENABLED === undefined
+    ? runtimeConfig.NODE_ENV !== 'production'
+    : runtimeConfig.PUBLIC_COLLECTION_ENABLED === 'true';
 if (runtimeConfig.NODE_ENV === 'test' && !runtimeConfig.MFA_ENCRYPTION_KEYS) {
   runtimeConfig.MFA_ENCRYPTION_ACTIVE_KEY_ID = 'test-ephemeral';
   runtimeConfig.MFA_ENCRYPTION_KEYRING = new Map([['test-ephemeral', randomBytes(32)]]);

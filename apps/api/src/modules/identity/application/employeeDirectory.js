@@ -9,8 +9,17 @@ export function createEmployeeDirectory({ users }) {
     async listActiveSalesRepresentatives() {
       return users.findActiveSalesRepresentatives();
     },
+    async listActiveSalesManagers(session) {
+      return users.findActiveSalesManagers(session);
+    },
     async listEmployees() {
       return users.listEmployeeDirectory();
+    },
+    async getActiveEmployee(userId) {
+      return users.findActiveEmployee(userId);
+    },
+    async getTaskAssigneeProjections(userIds) {
+      return users.findTaskAssigneeProjections(userIds);
     },
   });
 }

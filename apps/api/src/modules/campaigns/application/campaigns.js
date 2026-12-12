@@ -83,6 +83,10 @@ export function createCampaignsService({
   }
 
   return Object.freeze({
+    async dashboardSummary({ actor }) {
+      authorize(actor);
+      return campaigns.dashboardSummary();
+    },
     async list({ actor, page = 1, limit = 20 }) {
       authorize(actor);
       const [items, total] = await Promise.all([

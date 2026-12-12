@@ -4,12 +4,14 @@ import { companyOwnershipEventRepository } from './companyOwnershipEvent.reposit
 import { companyLifecycleEventRepository } from './companyLifecycleEvent.repository.js';
 import { withDatabaseTransaction } from '../../../infrastructure/database/transactions.js';
 
-export function createCompaniesRuntime({ employeeDirectory }) {
+export function createCompaniesRuntime({ employeeDirectory, notifications, emitNotification }) {
   return createCompaniesService({
     companies: companyRepository,
     ownershipEvents: companyOwnershipEventRepository,
     lifecycleEvents: companyLifecycleEventRepository,
     employeeDirectory,
+    notifications,
+    emitNotification,
     withTransaction: withDatabaseTransaction,
   });
 }

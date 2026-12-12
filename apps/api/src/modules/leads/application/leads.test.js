@@ -3,6 +3,177 @@ import { createLeadsService } from './leads.js';
 import { createCompaniesService } from '../../companies/index.js';
 
 describe('Leads service', () => {
+  it('persists conversion notifications for every active Sales Manager only after the conversion write succeeds', async () => {
+    const order = [];
+    const session = { id: 'conversion-tx' };
+    const lead = { _id: 'lead-1', assignedRepId: 'rep-1', stage: 'Qualified', revision: 3 };
+    const updated = { ...lead, stage: 'Converted', revision: 4, title: 'Northwind' };
+    const notifications = {
+      createEvent: vi.fn(async ({ input }) => {
+        order.push(`notification:${input.recipientUserId}`);
+        return { ...input, _id: `notification-${input.recipientUserId}` };
+      }),
+    };
+    const emitNotification = vi.fn(() => order.push('emit'));
+    const service = createLeadsService({
+      leads: {
+        find: vi.fn().mockResolvedValue(lead),
+        transition: vi.fn(async () => {
+          order.push('converted');
+          return updated;
+        }),
+        appendHistory: vi.fn(async () => order.push('history')),
+      },
+      companies: {},
+      contacts: {},
+      employeeDirectory: {
+        listActiveSalesManagers: vi
+          .fn()
+          .mockResolvedValue([{ id: 'manager-1' }, { id: 'manager-2' }]),
+      },
+      notifications,
+      emitNotification,
+      withTransaction: async (work) => {
+        const value = await work(session);
+        order.push('commit');
+        return value;
+      },
+    });
+
+    await expect(
+      service.transition({
+        leadId: lead._id,
+        stage: 'Converted',
+        expectedRevision: 3,
+        reason: 'Won',
+        actor: { userId: 'rep-1', role: 'Sales Representative' },
+      }),
+    ).resolves.toEqual(updated);
+
+    expect(notifications.createEvent).toHaveBeenCalledTimes(2);
+    expect(notifications.createEvent).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        input: expect.objectContaining({
+          recipientUserId: 'manager-1',
+          type: 'Lead converted',
+          leadId: lead._id,
+          idempotencyKey: 'lead-converted:lead-1:manager-1',
+        }),
+        session,
+      }),
+    );
+    expect(order.indexOf('converted')).toBeLessThan(order.indexOf('notification:manager-1'));
+    expect(order.indexOf('commit')).toBeLessThan(order.indexOf('emit'));
+    expect(emitNotification).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not notify on a failed conversion write and does not duplicate a completed conversion on retry', async () => {
+    const current = { _id: 'lead-2', assignedRepId: 'rep-1', stage: 'Qualified', revision: 1 };
+    const notifications = { createEvent: vi.fn() };
+    const employeeDirectory = {
+      listActiveSalesManagers: vi.fn().mockResolvedValue([{ id: 'manager-1' }]),
+    };
+    const transition = vi.fn().mockResolvedValueOnce(null);
+    const service = createLeadsService({
+      leads: {
+        find: vi.fn().mockResolvedValue(current),
+        transition,
+        appendHistory: vi.fn(),
+      },
+      companies: {},
+      contacts: {},
+      employeeDirectory,
+      notifications,
+      withTransaction: (work) => work({ id: 'tx' }),
+    });
+    await expect(
+      service.transition({
+        leadId: current._id,
+        stage: 'Converted',
+        expectedRevision: 1,
+        reason: 'Won',
+        actor: { userId: 'rep-1', role: 'Sales Representative' },
+      }),
+    ).rejects.toThrow(/changed/i);
+    expect(notifications.createEvent).not.toHaveBeenCalled();
+
+    const alreadyConverted = { ...current, stage: 'Converted', revision: 2 };
+    const retryService = createLeadsService({
+      leads: {
+        find: vi.fn().mockResolvedValue(alreadyConverted),
+        transition,
+        appendHistory: vi.fn(),
+      },
+      companies: {},
+      contacts: {},
+      employeeDirectory,
+      notifications,
+      withTransaction: (work) => work({ id: 'retry-tx' }),
+    });
+    await expect(
+      retryService.transition({
+        leadId: current._id,
+        stage: 'Converted',
+        expectedRevision: 1,
+        reason: 'Retry',
+        actor: { userId: 'rep-1', role: 'Sales Representative' },
+      }),
+    ).rejects.toThrow(/terminal/i);
+    expect(notifications.createEvent).not.toHaveBeenCalled();
+  });
+
+  it('deduplicates concurrent conversion requests through the Lead revision check', async () => {
+    const current = { _id: 'lead-race', assignedRepId: 'rep-1', stage: 'Proposal', revision: 7 };
+    const converted = { ...current, stage: 'Converted', revision: 8 };
+    let writes = 0;
+    const leads = {
+      find: vi.fn().mockResolvedValue(current),
+      transition: vi.fn(async () => (writes++ === 0 ? converted : null)),
+      appendHistory: vi.fn(),
+    };
+    const notifications = {
+      createEvent: vi.fn(async ({ input }) => ({
+        ...input,
+        _id: `notification-${input.recipientUserId}`,
+      })),
+    };
+    const emitNotification = vi.fn();
+    const service = createLeadsService({
+      leads,
+      companies: {},
+      contacts: {},
+      employeeDirectory: {
+        listActiveSalesManagers: vi.fn().mockResolvedValue([{ id: 'manager-1' }]),
+      },
+      notifications,
+      emitNotification,
+      withTransaction: (work) => work({ id: 'same-revision-transaction' }),
+    });
+    const attempts = await Promise.allSettled([
+      service.transition({
+        leadId: current._id,
+        stage: 'Converted',
+        expectedRevision: 7,
+        reason: 'Won',
+        actor: { userId: 'rep-1', role: 'Sales Representative' },
+      }),
+      service.transition({
+        leadId: current._id,
+        stage: 'Converted',
+        expectedRevision: 7,
+        reason: 'Won',
+        actor: { userId: 'rep-1', role: 'Sales Representative' },
+      }),
+    ]);
+    expect(attempts.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+    expect(notifications.createEvent).toHaveBeenCalledTimes(1);
+    expect(notifications.createEvent.mock.calls[0][0].input.idempotencyKey).toBe(
+      'lead-converted:lead-race:manager-1',
+    );
+    expect(emitNotification).toHaveBeenCalledTimes(1);
+  });
+
   it('inherits the current company representative and marks duplicate pairs for review', async () => {
     const companyId = '507f1f77bcf86cd799439011';
     const contactId = '507f1f77bcf86cd799439012';

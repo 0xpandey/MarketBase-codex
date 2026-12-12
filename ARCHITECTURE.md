@@ -28,7 +28,7 @@ The product is a single-business, single-workspace application. AI and external 
 - No public self-registration; Admin provisions employee accounts.
 - No mandatory paid database, cloud hosting, or external API.
 - No microservices, mandatory Docker, Redis, Elasticsearch, MongoDB Atlas, or paid AI provider.
-- Production deployment support, disaster recovery procedures, and deployment rollback are excluded from the approved delivery scope.
+- Application-level production configuration and operational readiness are included by ADR-011. Actual cloud deployment, paid infrastructure, Kubernetes, high availability, automated disaster recovery infrastructure, and deployment rollback remain outside the approved delivery scope.
 - External paid AI providers, email/calendar, and additional integrations are P2 considerations.
 
 These boundaries may be revisited only through the decision process in Section 21; future SaaS readiness does not authorize implementing tenancy now.
@@ -194,7 +194,7 @@ The lifecycle is Draft → Active → Completed. A Marketing Manager defines tar
 
 ### 10.6 Tasks and notifications
 
-Task status is To Do, In Progress, Completed, or Cancelled; overdue is derived from due date and is not a separate status. P0 covers basic task creation, assignment, due dates, priority, and completion. Task records include a priority value; Admin can manage all tasks. Sales Managers can manage team tasks and assign/reassign them. Sales Representatives manage personal tasks but cannot assign tasks to other employees. Marketing Managers manage personal tasks only. Referenced company, lead, or campaign records must exist and be accessible; company/lead references must be consistent. P1 adds dependencies (with cycle prevention), daily/weekly/monthly recurrence, templates, comments, mentions, and attachments. Files use secure local storage with scoped authorization. Notifications are persistent. The backend schedules one reminder 24 hours before due time and one when a task first becomes overdue; changing due date recalculates reminders, and completing or cancelling a task cancels pending reminders. No repeated daily overdue reminders. Scheduling must survive restarts. Task priority is a required P0 field; the priority levels and their operational meaning must be defined consistently in the implementation contract rather than inferred here. Exact archival/deletion policy and recurrence edge cases are deferred.
+Task status is To Do, In Progress, Completed, or Cancelled; overdue is derived from due date and is not a separate status. P0 covers basic task creation, assignment, due dates, priority, and completion. ADR-011 sets Task priority to Low, Medium, or High, with Medium as the default; priority is an ordered label and does not imply an SLA or automatic escalation. Admin can manage all tasks. Sales Managers can manage team tasks and assign/reassign them. Sales Representatives manage personal tasks but cannot assign tasks to other employees. Marketing Managers manage personal tasks only. Referenced company, lead, or campaign records must exist and be accessible; company/lead references must be consistent. P1 adds dependencies (with cycle prevention), daily/weekly/monthly recurrence, templates, comments, mentions, and attachments. Files use secure local storage with scoped authorization. Notifications are persistent. The backend schedules one reminder 24 hours before due time and one when a task first becomes overdue; changing due date recalculates reminders, and completing or cancelling a task cancels pending reminders. No repeated daily overdue reminders. Scheduling must survive restarts. Exact archival/deletion policy and recurrence edge cases are deferred.
 
 ### 10.7 Demo enquiries and public product website
 
@@ -242,7 +242,7 @@ The diagram shows conceptual references only; optional relationships are marked 
 - Provide reproducible isolated demo data without mixing it into real user data.
 - Represent money with precision-safe integer minor units or decimal representation; exact currency and field policies are OPEN.
 - Use optimistic concurrency protection (version/conditional update) for simultaneous edits. Use MongoDB transactions for operations that require atomic multi-document state changes, with deployment topology documented as a prerequisite.
-- Pagination is required by the original assignment; its implementation strategy is DEFERRED (Section 24).
+- Pagination uses bounded page-number `page`/`limit` parameters, deterministic sorting, and authorization before totals as approved in ADR-011.
 
 ## 12. API architecture
 
@@ -258,7 +258,7 @@ The React client is feature-based: feature areas align with business capabilitie
 
 TanStack Query owns server-state fetching, cache invalidation, and mutation lifecycle. Ephemeral presentation state (open panels, drafts, local filters) stays in component or dedicated UI state and is not duplicated as a second server cache. Axios centralizes API configuration, correlation headers, and token refresh behavior. Reusable forms and data tables provide consistent validation, loading, empty, error, and permission states.
 
-Tailwind design tokens and reusable components define visual consistency. Error boundaries isolate render failures. Realtime updates reconcile or invalidate relevant query data rather than creating a competing source of truth. Dashboards initially load data from the backend, poll every 60 seconds, accept Socket.IO updates, and offer manual refresh. Show last-updated time plus stale-data and error states; pause or reduce polling for inactive tabs and reconnect/synchronize after recovery. MongoDB-backed server data is the source of truth. Supported date filters are Today, Last 7 days, Last 30 days, This month, Last month, This quarter, and a custom range. Where meaningful, dashboards compare the current period with the previous period and show absolute change, percentage change, and trend direction; unavailable baselines must not be fabricated. Revenue and pipeline metrics must remain clearly distinguished. P0 includes role-specific dashboards, core sales/marketing analytics, buying intent overview, and campaign performance/core metrics. Dashboard alerts cover high-intent companies, leads stuck in a stage, overdue tasks, campaign engagement below a configured threshold, and sales pipeline below a configured target. Alerts are role-aware, persistent, deduplicated while unresolved, and configurable where supported; numerical thresholds are not prescribed here. P1 includes widget rearrangement, show/hide, personalized layouts, and advanced reporting customization. Performance uses route-level code splitting and measured query sizes; pagination strategy remains deferred. Component and interaction behavior is covered by React Testing Library and browser workflows by Playwright. Frontend security includes output escaping, safe URL handling, no secret storage in browser bundles, and careful rendering of user-provided content.
+Tailwind design tokens and reusable components define visual consistency. Error boundaries isolate render failures. Realtime updates reconcile or invalidate relevant query data rather than creating a competing source of truth. Dashboards initially load data from the backend, poll every 60 seconds, accept Socket.IO updates, and offer manual refresh. Show last-updated time plus stale-data and error states; pause or reduce polling for inactive tabs and reconnect/synchronize after recovery. MongoDB-backed server data is the source of truth. Supported date filters are Today, Last 7 days, Last 30 days, This month, Last month, This quarter, and a custom range. Where meaningful, dashboards compare the current period with the previous period and show absolute change, percentage change, and trend direction; unavailable baselines must not be fabricated. Revenue and pipeline metrics must remain clearly distinguished. P0 includes role-specific dashboards, core sales/marketing analytics, buying intent overview, and campaign performance/core metrics. Dashboard alerts cover high-intent companies, leads stuck in a stage, overdue tasks, campaign engagement below a configured threshold, and sales pipeline below a configured target. Alerts are role-aware, persistent, deduplicated while unresolved, and configurable where supported; numerical thresholds are not prescribed here. P1 includes widget rearrangement, show/hide, personalized layouts, and advanced reporting customization. Performance uses route-level code splitting and measured query sizes; bounded page/limit pagination is approved in ADR-011. Component and interaction behavior is covered by React Testing Library and browser workflows by Playwright. Frontend security includes output escaping, safe URL handling, no secret storage in browser bundles, and careful rendering of user-provided content.
 
 ## 14. Authentication and security
 
@@ -276,7 +276,7 @@ For state changes that must publish events reliably, write the business change a
 
 ## 16. Real-time notifications
 
-Approved triggers are: new lead assigned → assigned Sales Representative; new task assigned → assigned employee; task approaching deadline → assigned employee; task first overdue → assigned employee; lead reassigned → new representative; company reassigned → new representative; campaign enquiry recorded → campaign creator/relevant Marketing Manager; lead converted → assigned Sales Manager. A notification is stored in MongoDB with read/unread state and survives logout, refresh, and reconnection. Socket.IO carries low-latency delivery signals to an authenticated user's connection. Every socket handshake and subscription is authenticated, and rooms are scoped to the user identity with server-side authorization. Reconnects retrieve missed notifications from persistent storage. Delivery is best-effort and duplicate tolerant; clients deduplicate by notification identity. Socket disconnects do not prevent reminder creation or notification persistence. Task reminders follow Section 10.6: one 24 hours before due date and one on first overdue, no repeated daily notices; due-date changes recalculate reminders, and completion/cancellation cancels pending reminders.
+Approved triggers are: new lead assigned → assigned Sales Representative; new task assigned → assigned employee; task approaching deadline → assigned employee; task first overdue → assigned employee; lead reassigned → new representative; company reassigned → new representative; campaign enquiry recorded → campaign creator/relevant Marketing Manager; lead converted → active Sales Managers authorized to access the Lead (ADR-011). A notification is stored in MongoDB with read/unread state and survives logout, refresh, and reconnection. Socket.IO carries low-latency delivery signals to an authenticated user's connection. Every socket handshake and subscription is authenticated, and rooms are scoped to the user identity with server-side authorization. Reconnects retrieve missed notifications from persistent storage. Delivery is best-effort and duplicate tolerant; clients deduplicate by notification identity. Socket disconnects do not prevent reminder creation or notification persistence. Task reminders follow Section 10.6: one 24 hours before due date and one on first overdue, no repeated daily notices; due-date changes recalculate reminders, and completion/cancellation cancels pending reminders.
 
 ## 17. AI runtime architecture
 
@@ -294,7 +294,7 @@ Inbound payloads are validated and translated into owning-module commands. Outbo
 
 The supported baseline is local development with Node.js application processes and local MongoDB Community Edition. Configuration is environment-driven and validated at startup; secrets are not committed to source control. Development, test, and demo configurations are isolated. Local demo seeding is reproducible and resettable without destructive effects on non-demo data.
 
-Local development, environment configuration, CI pipeline, CD pipeline, reverse proxy and TLS, database migration strategy, application versioning, environment health monitoring, centralized configuration and secrets, and performance/load testing are approved architecture capabilities. CI runs quality gates and architecture boundary checks. CD approval does not authorize production deployment: production deployment support, disaster recovery procedures, and deployment rollback are explicitly excluded. Docker is explicitly excluded. A health endpoint distinguishes liveness from dependency readiness without leaking infrastructure secrets. Do not infer that operational capabilities are implemented.
+Local development, environment configuration, CI pipeline, CD pipeline, reverse proxy and TLS, database migration strategy, application versioning, environment health monitoring, centralized configuration and secrets, and performance/load testing are approved architecture capabilities. CI runs quality gates and architecture boundary checks. CD approval does not authorize production deployment. Application-level production configuration and operational readiness are included under ADR-011: secure environment validation, HTTPS/reverse-proxy and secure-cookie/origin requirements, production database configuration, production startup/build guidance, health checks, operational logging, retention scheduling, database index initialization, and basic backup/restoration procedures. This does not authorize or claim an actual cloud deployment. Paid infrastructure, Kubernetes, high availability, automated disaster recovery infrastructure, and deployment rollback remain excluded. Docker remains explicitly excluded. A health endpoint distinguishes liveness from dependency readiness without leaking infrastructure secrets. Do not infer that operational capabilities are implemented.
 
 ## 20. Testing and quality strategy
 
@@ -352,14 +352,16 @@ Priority does not override explicit exclusions or open decisions. Campaign metri
 | A-17 | Integration credentials are encrypted at rest and protected by scoped permissions, validation, rate limiting, and audit logging. |
 | A-18 | Manual Activity contract, record associations, role visibility, lifecycle, immutable history, and revision conflicts follow Section 10.2 and ADR-009. |
 | A-19 | Task 10 consent, website engagement, buying-intent attribution, demo enquiries, review-only associations, basic campaigns, marketing views, and public-site constraints follow Sections 10.2–10.5 and ADR-010. |
+| A-20 | Task 11 P0 completion, dashboard/report authorization and metric labels, page/limit pagination, consent withdrawal, website/enquiry retention deletion behavior, and application-level production readiness follow ADR-011. |
+| A-21 | P0 Task priority values and default are Low, Medium, High; default Medium, with no implied SLA or escalation behavior (ADR-011). |
 
 ### Deferred decisions
 
 | ID | Deferred item |
 |---|---|
 | D-01 | Pagination implementation strategy and response shape. |
-| D-02 | Campaign metric definitions and completion rules. |
-| D-03 | Exact retention and deletion enforcement for audit history, security events, notifications, background job history, AI request/response history, and integration/webhook delivery history. Website activity (180 days), enquiries (365 days), and visitor identifiers (90 days) have approved targets, but automated deletion is not implemented and production collection remains blocked pending privacy and deletion controls. |
+| D-02 | Advanced campaign metric definitions and completion rules. Task 11's limited current membership-status counts are defined in ADR-011; no rate, attribution, conversion, revenue, or historical snapshot is approved. |
+| D-03 | Retention/deletion rules for security events, notifications, background job history, AI request/response history, and integration/webhook delivery history remain OPEN. Website activity (180 days), enquiries (365 days), visitor identifiers (90 days), and the initial 365-day non-PII deletion audit target follow ADR-010 and ADR-011. |
 | D-04 | Detailed task archival/deletion and recurrence edge-case rules. |
 | D-05 | Final expanded collection inventory and detailed schemas/indexes. |
 | D-06 | Detailed API contracts, error envelope fields, and compatibility policy. |
@@ -367,6 +369,7 @@ Priority does not override explicit exclusions or open decisions. Campaign metri
 | D-08 | Token/session expiry, inactivity, password reset, and MFA recovery policies. |
 | D-09 | Campaign metric formulas, lead conversion side effects, monetary currency/representation policy. |
 | D-10 | ERP/webhook signing specifics, external synchronization conflict policy, and field mapping governance. |
+| D-11 | Task archival/deletion and recurrence edge-case rules remain OPEN. Priority values are resolved in ADR-011. |
 
 ### Explicit exclusions
 
@@ -374,7 +377,7 @@ Priority does not override explicit exclusions or open decisions. Campaign metri
 - Mandatory Docker, Redis, Elasticsearch, Atlas, cloud hosting, paid database, or paid AI provider.
 - Automatic website campaign attribution.
 - IP-only visitor identity association.
-- Production deployment support, disaster recovery procedures, and deployment rollback in this scope.
+- Actual cloud deployment, paid infrastructure, Kubernetes, high availability, automated disaster recovery infrastructure, and deployment rollback in this scope. Application-level operational readiness follows ADR-011.
 
 ### Future considerations
 
@@ -386,9 +389,9 @@ Priority does not override explicit exclusions or open decisions. Campaign metri
 
 The following must be answered through implementation planning or ADRs without silently changing the approved baseline:
 
-1. Which pagination strategy best fits the user-facing search and reporting workloads, and what contract will clients consume? Pagination itself is required P0.
-2. Which campaign metrics, denominators, attribution windows, and completion conditions are authoritative?
-3. What retention durations apply separately to audit history, security events, notifications, background job history, AI request/response history, and integration/webhook delivery history? Website activity, demo enquiry, and visitor identifier targets are set in ADR-010, but deletion enforcement and production privacy controls remain deferred.
+1. Which pagination response metadata and compatibility guarantees should be standardized beyond the approved bounded page/limit strategy?
+2. Which campaign metrics beyond current non-removed membership counts by approved status, denominators, attribution windows, and completion conditions are authoritative?
+3. What retention durations apply separately to security events, notifications, background job history, AI request/response history, and integration/webhook delivery history? Website activity, demo enquiry, visitor identifier, and initial deletion audit targets are recorded in ADR-011.
 4. How are tasks archived/deleted, and how do recurrence schedules behave across timezone changes, month boundaries, and missed runs?
 5. Which supporting collections are needed beyond the nine primary collections, and what exact schemas/indexes enforce invariants?
 6. What are the detailed API contracts, response/error fields, idempotency rules, and compatibility guarantees?

@@ -28,6 +28,9 @@ export function createContactsService({
     return visible;
   }
   return Object.freeze({
+    async dashboardCount({ companyIds }) {
+      return contacts.countForCompanies(companyIds?.length ? companyIds : null);
+    },
     async findDemoEnquiryCandidates({ email, actor }) {
       if (!['Admin', 'Sales Manager'].includes(actor.role)) return [];
       const candidates = await contacts.duplicates(emailKey(email));

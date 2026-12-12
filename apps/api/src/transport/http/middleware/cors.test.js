@@ -34,6 +34,7 @@ describe('CORS for local application origins', () => {
 
     expect(response.status).toBe(202);
     expect(response.headers['access-control-allow-origin']).toBe(origin);
+    expect(response.headers.vary).toBe('Origin');
     expect(response.headers['access-control-allow-credentials']).toBe('true');
     expect(response.headers['x-content-type-options']).toBe('nosniff');
     expect(response.headers['x-frame-options']).toBe('DENY');
@@ -56,5 +57,14 @@ describe('CORS for local application origins', () => {
     expect(denied.status).toBe(403);
     expect(denied.body.error.code).toBe('ORIGIN_NOT_ALLOWED');
     expect(denied.headers['access-control-allow-origin']).toBeUndefined();
+    expect(denied.headers.vary).toBe('Origin');
+  });
+
+  it('varies responses by origin even when the request has no Origin header', async () => {
+    const response = await request(appFor()).post('/api/v1/demo-enquiries').send({});
+
+    expect(response.status).toBe(202);
+    expect(response.headers['access-control-allow-origin']).toBeUndefined();
+    expect(response.headers.vary).toBe('Origin');
   });
 });

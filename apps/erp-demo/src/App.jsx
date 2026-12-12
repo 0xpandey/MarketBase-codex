@@ -4,6 +4,7 @@ import './style.css';
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:5000/api/v1';
 const CONSENT_KEY = 'erp-demo-tracking-consent';
 const IDENTITY_KEY = 'erp-demo-tracking-identifiers';
+const WITHDRAWAL_KEY = 'erp-demo-tracking-withdrawal';
 const SUCCESS =
   'Thank you for your interest. Your demo request has been received. Our team will review your enquiry and contact you to discuss a product walkthrough.';
 
@@ -21,19 +22,21 @@ function getTrackingIdentity() {
     if (storedConsent() !== 'accepted') return null;
     const now = Date.now();
     const previous = JSON.parse(localStorage.getItem(IDENTITY_KEY) || 'null');
-    const visitorId =
-      previous?.visitorId && now - previous.createdAt < 90 * 24 * 60 * 60 * 1000
-        ? previous.visitorId
-        : crypto.randomUUID();
+    const retainedVisitor =
+      previous?.visitorId && previous.proof && now - previous.createdAt < 90 * 24 * 60 * 60 * 1000;
+    const visitorId = retainedVisitor ? previous.visitorId : crypto.randomUUID();
+    const proof = retainedVisitor ? previous.proof : proofToken();
     const sessionId =
       previous?.sessionId && now - previous.lastSeenAt < 30 * 60 * 1000
         ? previous.sessionId
         : crypto.randomUUID();
     const identity = {
       visitorId,
+      proof,
       sessionId,
-      createdAt: visitorId === previous?.visitorId ? previous.createdAt : now,
+      createdAt: retainedVisitor ? previous.createdAt : now,
       lastSeenAt: now,
+      registeredAt: retainedVisitor ? previous.registeredAt : null,
     };
     localStorage.setItem(IDENTITY_KEY, JSON.stringify(identity));
     return identity;
@@ -42,10 +45,43 @@ function getTrackingIdentity() {
   }
 }
 
+function proofToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  let binary = '';
+  bytes.forEach((byte) => {
+    binary += String.fromCharCode(byte);
+  });
+  return btoa(binary).replace(/\+/gu, '-').replace(/\//gu, '_').replace(/=+$/gu, '');
+}
+
+async function consentRequest(action, identity) {
+  const response = await fetch(`${API_BASE}/website/consent`, {
+    method: 'POST',
+    credentials: 'omit',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ action, visitorId: identity.visitorId, proof: identity.proof }),
+  });
+  if (!response.ok) throw new Error('The privacy choice could not be saved. Please try again.');
+}
+
+async function ensureConsentRegistered(identity) {
+  if (identity.registeredAt) return identity;
+  await consentRequest('grant', identity);
+  const registered = { ...identity, registeredAt: Date.now() };
+  try {
+    localStorage.setItem(IDENTITY_KEY, JSON.stringify(registered));
+  } catch {
+    return null;
+  }
+  return registered;
+}
+
 async function recordEvent(type) {
-  const identity = getTrackingIdentity();
+  let identity = getTrackingIdentity();
   if (!identity) return;
   try {
+    identity = await ensureConsentRegistered(identity);
+    if (!identity) return;
     await fetch(`${API_BASE}/website/events`, {
       method: 'POST',
       credentials: 'omit',
@@ -55,6 +91,7 @@ async function recordEvent(type) {
         eventId: crypto.randomUUID(),
         visitorId: identity.visitorId,
         sessionId: identity.sessionId,
+        proof: identity.proof,
         consent: true,
       }),
     });
@@ -63,18 +100,30 @@ async function recordEvent(type) {
   }
 }
 
-function ConsentNotice({ choice, onChoose, onWithdraw }) {
+function ConsentNotice({ choice, onChoose, onWithdraw, busy, error }) {
   if (choice === 'accepted')
     return (
-      <button className="privacy-link" type="button" onClick={onWithdraw}>
+      <button className="privacy-link" type="button" onClick={onWithdraw} disabled={busy}>
         Withdraw optional tracking consent
       </button>
     );
   if (choice === 'rejected')
     return (
-      <button className="privacy-link" type="button" onClick={() => onChoose('accepted')}>
-        Allow optional tracking
-      </button>
+      <>
+        <button
+          className="privacy-link"
+          type="button"
+          onClick={() => onChoose('accepted')}
+          disabled={busy}
+        >
+          Allow optional tracking
+        </button>
+        {error && (
+          <p role="alert" className="consent-error">
+            {error}
+          </p>
+        )}
+      </>
     );
   return (
     <aside className="consent-panel" aria-label="Optional website analytics">
@@ -90,13 +139,24 @@ function ConsentNotice({ choice, onChoose, onWithdraw }) {
           className="button button-secondary"
           type="button"
           onClick={() => onChoose('rejected')}
+          disabled={busy}
         >
           Reject optional tracking
         </button>
-        <button className="button button-gold" type="button" onClick={() => onChoose('accepted')}>
+        <button
+          className="button button-gold"
+          type="button"
+          onClick={() => onChoose('accepted')}
+          disabled={busy}
+        >
           Accept optional tracking
         </button>
       </div>
+      {error && (
+        <p role="alert" className="consent-error">
+          {error}
+        </p>
+      )}
     </aside>
   );
 }
@@ -111,7 +171,7 @@ function DemoForm({ consent }) {
     setState('loading');
     setError('');
     const form = new FormData(event.currentTarget);
-    const identity = consent === 'accepted' ? getTrackingIdentity() : null;
+    let identity = consent === 'accepted' ? getTrackingIdentity() : null;
     const payload = {
       submissionId,
       name: String(form.get('name') || '').trim(),
@@ -119,15 +179,28 @@ function DemoForm({ consent }) {
       companyName: String(form.get('company') || '').trim(),
       phone: String(form.get('phone') || '').trim(),
       message: String(form.get('message') || '').trim(),
-      trackingConsent: Boolean(identity),
-      ...(identity ? { visitorId: identity.visitorId, sessionId: identity.sessionId } : {}),
     };
     try {
+      if (identity) {
+        try {
+          identity = await ensureConsentRegistered(identity);
+        } catch {
+          identity = null;
+        }
+      }
+      const tracking = identity
+        ? {
+            trackingConsent: true,
+            visitorId: identity.visitorId,
+            sessionId: identity.sessionId,
+            visitorProof: identity.proof,
+          }
+        : { trackingConsent: false };
       const response = await fetch(`${API_BASE}/demo-enquiries`, {
         method: 'POST',
         credentials: 'omit',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, ...tracking }),
       });
       if (!response.ok)
         throw new Error(
@@ -212,26 +285,87 @@ function DemoForm({ consent }) {
 function App() {
   const [initialConsent] = useState(storedConsent);
   const [consent, setConsent] = useState(initialConsent);
+  const [consentBusy, setConsentBusy] = useState(false);
+  const [consentError, setConsentError] = useState('');
   useEffect(() => {
     if (initialConsent === 'accepted') void recordEvent('Homepage');
   }, [initialConsent]);
-  function chooseConsent(value) {
+  useEffect(() => {
     try {
+      const pending = JSON.parse(localStorage.getItem(WITHDRAWAL_KEY) || 'null');
+      if (!pending) return;
+      void consentRequest('withdraw', pending)
+        .then(() => localStorage.removeItem(WITHDRAWAL_KEY))
+        .catch(() => {});
+    } catch {
+      /* Continue without optional tracking when storage is unavailable. */
+    }
+  }, []);
+  async function chooseConsent(value) {
+    setConsentBusy(true);
+    setConsentError('');
+    try {
+      if (value === 'accepted') {
+        const now = Date.now();
+        const identity = {
+          visitorId: crypto.randomUUID(),
+          sessionId: crypto.randomUUID(),
+          proof: proofToken(),
+          createdAt: now,
+          lastSeenAt: now,
+          registeredAt: null,
+        };
+        await consentRequest('grant', identity);
+        identity.registeredAt = Date.now();
+        localStorage.setItem(IDENTITY_KEY, JSON.stringify(identity));
+      } else {
+        localStorage.setItem(CONSENT_KEY, 'rejected');
+        const identity = JSON.parse(localStorage.getItem(IDENTITY_KEY) || 'null');
+        localStorage.removeItem(IDENTITY_KEY);
+        if (identity?.visitorId && identity?.proof) {
+          try {
+            await consentRequest('withdraw', identity);
+          } catch {
+            localStorage.setItem(WITHDRAWAL_KEY, JSON.stringify(identity));
+          }
+        }
+        setConsent('rejected');
+        return;
+      }
       localStorage.setItem(CONSENT_KEY, value);
-      if (value !== 'accepted') localStorage.removeItem(IDENTITY_KEY);
+      setConsent(value);
     } catch {
-      /* Consent choices remain optional when storage is unavailable. */
+      setConsentError(
+        'We could not save your tracking choice. Demo requests remain available without tracking.',
+      );
+    } finally {
+      setConsentBusy(false);
     }
-    setConsent(value);
   }
-  function withdraw() {
+  async function withdraw() {
+    setConsentBusy(true);
+    setConsentError('');
     try {
-      localStorage.removeItem(CONSENT_KEY);
+      const identity = JSON.parse(localStorage.getItem(IDENTITY_KEY) || 'null');
+      localStorage.setItem(CONSENT_KEY, 'rejected');
       localStorage.removeItem(IDENTITY_KEY);
+      setConsent('rejected');
+      if (identity?.visitorId && identity?.proof) {
+        try {
+          await consentRequest('withdraw', identity);
+          localStorage.removeItem(WITHDRAWAL_KEY);
+        } catch (error) {
+          localStorage.setItem(WITHDRAWAL_KEY, JSON.stringify(identity));
+          setConsentError(error.message);
+        }
+      }
     } catch {
-      /* Continue without optional tracking. */
+      setConsentError(
+        'Tracking stopped in this browser, but the withdrawal could not be saved. Retry when connected.',
+      );
+    } finally {
+      setConsentBusy(false);
     }
-    setConsent(null);
   }
   function explore() {
     void recordEvent('Product page');
@@ -429,7 +563,13 @@ function App() {
           they apply to your business.
         </small>
       </footer>
-      <ConsentNotice choice={consent} onChoose={chooseConsent} onWithdraw={withdraw} />
+      <ConsentNotice
+        choice={consent}
+        onChoose={chooseConsent}
+        onWithdraw={withdraw}
+        busy={consentBusy}
+        error={consentError}
+      />
     </main>
   );
 }

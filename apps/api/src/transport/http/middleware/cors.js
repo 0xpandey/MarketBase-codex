@@ -20,6 +20,14 @@ export function createCorsMiddleware({ config }) {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     response.setHeader('X-Frame-Options', 'DENY');
+    response.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    );
+    response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (config.NODE_ENV === 'production')
+      response.setHeader('Strict-Transport-Security', 'max-age=31536000');
+    response.vary('Origin');
     const origin = request.get('Origin');
     if (!origin) return next();
     if (!allowedOrigins.has(origin)) {
@@ -27,7 +35,6 @@ export function createCorsMiddleware({ config }) {
         error: { code: 'ORIGIN_NOT_ALLOWED', message: 'Request origin is not allowed.' },
       });
     }
-    response.vary('Origin');
     response.setHeader('Access-Control-Allow-Origin', origin);
     response.setHeader('Access-Control-Allow-Credentials', 'true');
     if (request.method === 'OPTIONS') {

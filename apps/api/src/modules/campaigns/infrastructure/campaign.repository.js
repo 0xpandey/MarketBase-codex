@@ -69,4 +69,21 @@ export const campaignRepository = Object.freeze({
   appendAccountHistory: (event, session) => CampaignAccountHistory.create([event], { session }),
   accountHistory: ({ campaignId, companyId }) =>
     CampaignAccountHistory.find({ campaignId, companyId }).sort({ createdAt: 1, _id: 1 }).lean(),
+  dashboardSummary: async () => {
+    const [campaignsByStatus, membersByStatus] = await Promise.all([
+      Campaign.aggregate([
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+        { $sort: { _id: 1 } },
+      ]),
+      CampaignAccount.aggregate([
+        { $match: { removedAt: null } },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+        { $sort: { _id: 1 } },
+      ]),
+    ]);
+    return {
+      campaigns: Object.fromEntries(campaignsByStatus.map(({ _id, count }) => [_id, count])),
+      members: Object.fromEntries(membersByStatus.map(({ _id, count }) => [_id, count])),
+    };
+  },
 });

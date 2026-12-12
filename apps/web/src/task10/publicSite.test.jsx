@@ -7,7 +7,10 @@ const accepted = { ok: true, json: async () => ({ data: { accepted: true } }) };
 beforeEach(() => {
   localStorage.clear();
   let id = 0;
-  vi.stubGlobal('crypto', { randomUUID: () => `id-${++id}` });
+  vi.stubGlobal('crypto', {
+    randomUUID: () => `id-${++id}`,
+    getRandomValues: (bytes) => bytes.fill(42),
+  });
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => accepted),
@@ -31,15 +34,17 @@ describe('public jewellery ERP site', () => {
     expect(localStorage.getItem('erp-demo-tracking-consent')).toBe('rejected');
 
     fireEvent.click(screen.getByRole('button', { name: 'Allow optional tracking' }));
+    await screen.findByRole('button', { name: 'Withdraw optional tracking consent' });
     fireEvent.click(screen.getByRole('link', { name: /capabilities/i }));
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ action: 'grant' });
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({
       type: 'Product page',
       consent: true,
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Withdraw optional tracking consent' }));
-    expect(localStorage.getItem('erp-demo-tracking-consent')).toBeNull();
+    expect(localStorage.getItem('erp-demo-tracking-consent')).toBe('rejected');
     expect(localStorage.getItem('erp-demo-tracking-identifiers')).toBeNull();
   });
 
@@ -66,5 +71,36 @@ describe('public jewellery ERP site', () => {
     });
     expect(JSON.parse(options.body)).not.toHaveProperty('visitorId');
     expect(localStorage.getItem('erp-demo-tracking-identifiers')).toBeNull();
+  });
+
+  it('submits without tracking data if analytics consent registration fails', async () => {
+    localStorage.setItem('erp-demo-tracking-consent', 'accepted');
+    const fetch = globalThis.fetch;
+    fetch.mockImplementation(async (url) => {
+      if (url.endsWith('/website/consent')) return { ok: false, status: 503 };
+      return accepted;
+    });
+    render(<PublicSite />);
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Asha Rao' } });
+    fireEvent.change(screen.getByLabelText('Business email'), {
+      target: { value: 'asha@jewel.example' },
+    });
+    fireEvent.change(screen.getByLabelText('Store or company name'), {
+      target: { value: 'Rao Jewellers' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Request a Demo' }));
+
+    await screen.findByText(/your demo request has been received/i);
+    expect(fetch.mock.calls.some(([url]) => url.endsWith('/website/consent'))).toBe(true);
+    const [, options] = fetch.mock.calls.find(([url]) => url.endsWith('/demo-enquiries'));
+    expect(JSON.parse(options.body)).toEqual({
+      submissionId: expect.any(String),
+      name: 'Asha Rao',
+      businessEmail: 'asha@jewel.example',
+      companyName: 'Rao Jewellers',
+      phone: '',
+      message: '',
+      trackingConsent: false,
+    });
   });
 });

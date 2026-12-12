@@ -27,6 +27,7 @@ const duplicateKey = (error) => error?.code === 11000;
 
 export function createWebsiteEngagementService({
   activities,
+  visitorConsent,
   hashIdentity,
   withTransaction,
   clock = () => new Date(),
@@ -44,7 +45,8 @@ export function createWebsiteEngagementService({
       (input.type === 'Contact form' && !acceptedEnquiry) ||
       typeof input.eventId !== 'string' ||
       typeof input.visitorId !== 'string' ||
-      typeof input.sessionId !== 'string'
+      typeof input.sessionId !== 'string' ||
+      typeof input.proof !== 'string'
     ) {
       throw new WebsiteEventValidationError();
     }
@@ -54,6 +56,7 @@ export function createWebsiteEngagementService({
     const occurredAt = clock();
     try {
       const work = async (session) => {
+        await visitorConsent.consume({ visitorId: input.visitorId, proof: input.proof, session });
         const previous = await activities.findWebsiteEvent(input.eventId, session);
         if (previous) return { accepted: true, duplicate: true };
         const previousSignal = await activities.findWebsiteSignal(

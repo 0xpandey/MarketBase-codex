@@ -10,6 +10,8 @@ export function createLeadsService({
   companies,
   contacts,
   employeeDirectory,
+  notifications,
+  emitNotification,
   withTransaction = (work) => work(null),
 }) {
   const canSee = (lead, actor) =>
@@ -31,6 +33,11 @@ export function createLeadsService({
     return lead && canSee(lead, actor) ? lead : null;
   }
   return Object.freeze({
+    async dashboardSummary({ actor, from, to, previousFrom, previousTo }) {
+      if (actor.role === 'Marketing Manager') throw new TypeError('This action is not permitted.');
+      const filter = actor.role === 'Sales Representative' ? { assignedRepId: actor.userId } : {};
+      return leads.dashboardSummary({ filter, from, to, previousFrom, previousTo });
+    },
     async list({ query, actor }) {
       if (actor.role === 'Marketing Manager') throw new TypeError('This action is not permitted.');
       const filter = actor.role === 'Sales Representative' ? { assignedRepId: actor.userId } : {};
@@ -81,7 +88,8 @@ export function createLeadsService({
       const assignedRepId = input.assignedRepId ?? association.company.assignedRepId;
       if (!(await employeeDirectory.isActiveSalesRepresentative(assignedRepId)))
         throw new TypeError('Invalid representative.');
-      return withTransaction(async (session) => {
+      let notification = null;
+      const result = await withTransaction(async (session) => {
         const associationRecorded = await contacts.registerLeadAssociation({
           contactId: input.primaryContactId,
           companyId: input.companyId,
@@ -99,8 +107,22 @@ export function createLeadsService({
           },
           session,
         );
+        if (String(assignedRepId) !== String(actor.userId) && notifications?.createEvent) {
+          notification = await notifications.createEvent({
+            input: {
+              recipientUserId: assignedRepId,
+              type: 'Lead assigned',
+              title: `Lead assigned: ${lead.title ?? lead.name ?? 'New lead'}`,
+              leadId: lead._id,
+              idempotencyKey: `lead-assigned:${String(lead._id)}:${lead.revision ?? 1}`,
+            },
+            session,
+          });
+        }
         return { lead, duplicates };
       });
+      if (notification) emitNotification?.(String(notification.recipientUserId), notification);
+      return result;
     },
     async detail({ leadId, actor }) {
       const lead = await readable(leadId, actor);
@@ -138,7 +160,7 @@ export function createLeadsService({
       if (!current) return null;
       if (current.stage === 'Converted' || current.stage === 'Lost')
         throw new TypeError('This lead is in a terminal stage.');
-      return withTransaction(async (session) => {
+      const result = await withTransaction(async (session) => {
         const updated = await leads.transition(leadId, expectedRevision, stage, session);
         if (!updated) throw new LeadVersionConflictError();
         await leads.appendHistory(
@@ -153,8 +175,28 @@ export function createLeadsService({
           },
           session,
         );
-        return updated;
+        const notificationsToEmit = [];
+        if (stage === 'Converted' && notifications?.createEvent) {
+          const managers = await employeeDirectory.listActiveSalesManagers(session);
+          for (const manager of managers) {
+            const notification = await notifications.createEvent({
+              input: {
+                recipientUserId: manager.id,
+                type: 'Lead converted',
+                title: `Lead converted: ${updated.title ?? updated.name ?? 'Lead'}`,
+                leadId: updated._id,
+                idempotencyKey: `lead-converted:${String(updated._id)}:${manager.id}`,
+              },
+              session,
+            });
+            notificationsToEmit.push(notification);
+          }
+        }
+        return { updated, notificationsToEmit };
       });
+      for (const notification of result.notificationsToEmit)
+        emitNotification?.(String(notification.recipientUserId), notification);
+      return result.updated;
     },
     async reassign({ leadId, assignedRepId, expectedRevision, reason, actor }) {
       if (
@@ -167,7 +209,8 @@ export function createLeadsService({
       if (!current) return null;
       if (String(current.assignedRepId) === String(assignedRepId))
         throw new TypeError('Lead already has this representative.');
-      return withTransaction(async (session) => {
+      let notification = null;
+      const result = await withTransaction(async (session) => {
         const updated = await leads.reassign(leadId, expectedRevision, assignedRepId, session);
         if (!updated) throw new LeadVersionConflictError();
         await leads.appendHistory(
@@ -182,8 +225,22 @@ export function createLeadsService({
           },
           session,
         );
+        if (notifications?.createEvent) {
+          notification = await notifications.createEvent({
+            input: {
+              recipientUserId: assignedRepId,
+              type: 'Lead reassigned',
+              title: `Lead reassigned to you: ${updated.title ?? updated.name ?? 'Lead'}`,
+              leadId: updated._id,
+              idempotencyKey: `lead-reassigned:${String(updated._id)}:${updated.revision}`,
+            },
+            session,
+          });
+        }
         return updated;
       });
+      if (notification) emitNotification?.(String(notification.recipientUserId), notification);
+      return result;
     },
     hasLeadForContact: (contactId, session) => leads.hasContact(contactId, session),
     async forCompany({ companyId, actor }) {

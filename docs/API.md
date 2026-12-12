@@ -2,7 +2,7 @@
 
 ## 1. Status and API overview
 
-This document records the API contract and distinguishes implemented behavior from proposed or deferred behavior. Authentication, Companies, Contacts, Leads, Task 09 manual Activities, and the Task 10 website engagement, demo enquiry, basic campaign, and marketing overview routes are implemented in this checkout. Other designs below remain proposals unless marked as implemented.
+This document records the API contract and distinguishes implemented behavior from proposed or deferred behavior. Authentication, Companies, Contacts, Leads, Task 09 manual Activities, Task 10 website engagement/enquiries/campaigns, and Task 11 tasks, notifications, and role-authorized dashboards/reports are implemented in this checkout. Other designs below remain proposals unless marked as implemented.
 
 The approved API boundary is a JavaScript Node.js/Express backend exposing a versioned REST API under `/api/v1`, documented with OpenAPI 3.0 / Swagger. The React/Vite client communicates with it using HTTP and Axios; authenticated realtime notification delivery uses Socket.IO as described in Section 10. The API runs inside the single-deployment Modular Monolith, not as a separate service per module.
 
@@ -12,15 +12,15 @@ Task 10 is implemented as recorded in [ADR-010](adr/ADR-010-task-10-marketing-in
 
 ### Public website events
 
-`POST /api/v1/website/events` is public, strictly validates event ID, first-party visitor/session UUIDs, and `consent: true`, and accepts only Homepage, Product page, Pricing page, and Brochure download. Repeat visit is derived by the backend; Contact form is recorded only by the accepted enquiry flow. Client scores, company/contact IDs, and event types outside the allowlist are rejected. Event IDs and one-event-per-visitor/session/type uniqueness prevent repeated scoring. The limit is 120 events per IP per minute. Success is `202 { "data": { "accepted": true, "duplicate": false } }`; an idempotent retry returns 200 with `duplicate: true`.
+`POST /api/v1/website/consent` grants or withdraws optional tracking consent using a hashed visitor identifier and random proof. `POST /api/v1/website/events` requires the proof and active server-side consent and accepts only Homepage, Product page, Pricing page, and Brochure download. Repeat visit is derived by the backend; Contact form is recorded only by the accepted enquiry flow. Client scores, company/contact IDs, and event types outside the allowlist are rejected. Event IDs and uniqueness constraints prevent repeated scoring. The public rate limit is applied per IP. A verified withdrawal removes associated Website events and tracking references from retained enquiries; intent is recalculated from remaining eligible facts. Website facts are removed after 180 days.
 
-Only after a visitor opts in may the browser store random first-party identifiers (visitor lifetime 90 days; new session after 30 minutes idle). Reject and accept are equally available. Withdrawal deletes these identifiers. No fingerprinting, IP identity, third-party tracker, or retroactive event is allowed. No TTL deletion is implemented. Website event retention target is 180 days; public collection is for controlled local/demo use only pending production privacy and deletion controls.
+Only after a visitor opts in may the browser store random first-party identifiers and proof (visitor lifetime 90 days; new session after 30 minutes idle). Reject and accept are equally available. Withdrawal deletes these identifiers. No fingerprinting, IP identity, third-party tracker, or retroactive event is allowed. Production collection remains disabled unless the operator enables it after verifying safeguards in that environment.
 
 ### Demo enquiries
 
 `POST /api/v1/demo-enquiries` accepts a strict body containing a UUID `submissionId`, `name`, `businessEmail`, `companyName`, optional `phone` and `message`, and optional-tracking consent. Consent true requires visitor/session UUIDs; consent false rejects their presence. The public limit is five requests per IP per hour. A new accepted request returns `202 { "data": { "accepted": true, "duplicate": false } }`; a retry with the same submission ID returns 200. The response contains no personal data. PII is encrypted before persistence using the configured local encryption keyring. Enquiries work without tracking consent.
 
-`GET /api/v1/demo-enquiries?page=1&limit=20` lists requests for Admin and Sales Manager; a Sales Representative receives only records associated with an authorized Company. `GET /api/v1/demo-enquiries/{enquiryId}` applies the same access. Manager detail includes safe candidate Company/Contact summaries. Candidate matches are not proof. `POST /api/v1/demo-enquiries/{enquiryId}/association` is Admin/Sales Manager only and requires `expectedRevision`, an existing `companyId`, optional same-Company `contactId`, and a non-empty `verificationNote`. It associates eligible earlier anonymous website events in the same transaction and appends encrypted review history. It does not create a Lead, Company, Contact, or ownership assignment. Enquiry retention target is 365 days; automated deletion is not implemented and public collection is limited to controlled local/demo use pending privacy and deletion controls.
+`GET /api/v1/demo-enquiries?page=1&limit=20` lists requests for Admin and Sales Manager; a Sales Representative receives only records associated with an authorized Company. `GET /api/v1/demo-enquiries/{enquiryId}` applies the same access. Manager detail includes safe candidate Company/Contact summaries. Candidate matches are not proof. `POST /api/v1/demo-enquiries/{enquiryId}/association` is Admin/Sales Manager only and requires `expectedRevision`, an existing `companyId`, optional same-Company `contactId`, and a non-empty `verificationNote`. It associates eligible earlier anonymous website events in the same transaction and appends encrypted review history. It does not create a Lead, Company, Contact, or ownership assignment. After 365 days, enquiry payload and PII-bearing history are redacted while non-PII business audit fields remain. Withdrawal removes tracking associations without deleting the enquiry.
 
 ### Campaigns
 
@@ -29,6 +29,22 @@ Campaign routes are authenticated and Admin/Marketing Manager only; reopening is
 ### Marketing overview
 
 `GET /api/v1/marketing/overview?page=1&limit=20` is Admin/Marketing Manager only. Response is `{ "data": { "overview": { "engagement": { ... }, "intent": { ... }, "enquiries": { ... } } } }`. Engagement contains aggregate event counts, recent Website activity with safe associated Company/Contact names, and pagination. Intent lists authorized active Company profiles with score/classification/explainable signal evidence, or `known: false` for no signals. Manual activities and visitor/session identifiers are never returned. Enquiries are aggregate counts only. Website intent points/classifications follow the fixed table in Section 7.7; no campaign metrics or invented formulas are included.
+
+## Task 11: tasks, notifications, dashboards, and reports
+
+All endpoints below require an authenticated employee. Task list and notification list use bounded `page`/`limit` parameters, deterministic ordering, and authorization before totals. Admin sees organization records; Sales Managers see task workload assigned to active Sales Representatives; Representatives and Marketing Managers see their own Tasks. Task references are validated through their owning modules. Task priority is `Low`, `Medium`, or `High` (default `Medium`). Updates use `expectedRevision` and append TaskHistory.
+
+- `GET /api/v1/tasks?page=1&limit=20&status=To%20Do&priority=Medium` lists scoped Tasks with filters.
+- `POST /api/v1/tasks` creates a Task with title, due date, assignee, optional company/lead/campaign, and priority. Reps/Marketing Managers may assign only themselves; Sales Managers may assign active Sales Representatives; Admin may assign any active employee.
+- `GET /api/v1/tasks/{taskId}` returns an authorized task and its history.
+- `PATCH /api/v1/tasks/{taskId}` updates an active task with `expectedRevision`.
+- `POST /api/v1/tasks/{taskId}/status`, `/completion`, and `/cancellation` perform revision-checked transitions.
+- `GET /api/v1/notifications?page=1&limit=20` returns persistent notifications for the current recipient only; `POST /api/v1/notifications/{notificationId}/read` marks only that recipient's notification read.
+- `GET /api/v1/dashboard?from={ISO-UTC}&to={ISO-UTC}` and `/api/v1/reports` return authorized dashboards/reports. Period ranges are capped at 366 days. Current-state totals and timestamp-based period activity are separate; the period does not reconstruct historical state. Marketing Managers receive no sales lead/contact/activity summaries.
+
+Dashboard aggregates include authorized company/contact/lead counts, lead stage/source, workload, task status/priority/overdue counts, Buying Intent distribution, Website event period totals where permitted, campaign and non-removed membership counts by current status, and permitted enquiry counts. No revenue, conversion, attribution, or historical snapshot formulas are returned. Campaign membership counts are current-state values; event metrics are timestamp-based period activity. HTTP errors use the safe API error envelope.
+
+Socket.IO authenticates an access token at connection time, restricts exact origins, and joins only the recipient's server-derived room. Notifications remain in MongoDB and clients reload them after reconnect; the socket carries a signal only. Connections are bounded by the access token lifetime and reconnect with a refreshed token.
 
 ## Companies: editing, assignment, and ownership history (Task 07B1)
 

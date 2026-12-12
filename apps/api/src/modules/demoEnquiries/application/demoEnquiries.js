@@ -107,6 +107,7 @@ export function createDemoEnquiriesService({
                 eventId: `enquiry:${input.submissionId}`,
                 visitorId: input.visitorId,
                 sessionId: input.sessionId,
+                proof: input.visitorProof,
               },
               session,
             });
@@ -141,6 +142,7 @@ export function createDemoEnquiriesService({
               eventId: `enquiry:${input.submissionId}`,
               visitorId: input.visitorId,
               sessionId: input.sessionId,
+              proof: input.visitorProof,
             },
             session,
           });
@@ -253,6 +255,12 @@ export function createDemoEnquiriesService({
         enquiries.countTracked(),
       ]);
       return { totalEnquiries, trackedEnquiries };
+    },
+    async removeTrackingAssociations({ visitorKeyHash, session }) {
+      return enquiries.removeTrackingAssociations({ visitorKeyHash, session });
+    },
+    async purgeExpired({ cutoff, purgedAt, session }) {
+      return enquiries.purgeExpired({ cutoff, purgedAt, session });
     },
   });
 }

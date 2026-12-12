@@ -22,6 +22,22 @@ export function createUserRepository(model = User) {
       if (session) query.session(session);
       return Boolean(await query);
     },
+    async findActiveEmployee(userId) {
+      const user = await model.findOne({ _id: userId, status: 'active' }).select('_id role').lean();
+      return user ? { id: String(user._id), role: user.role } : null;
+    },
+    async findTaskAssigneeProjections(userIds) {
+      const users = await model
+        .find({ _id: { $in: userIds } })
+        .select('_id email role status')
+        .lean();
+      return users.map(({ _id, email, role, status }) => ({
+        id: String(_id),
+        email,
+        role,
+        status,
+      }));
+    },
     async findSafeProjections(userIds) {
       const users = await model
         .find({ _id: { $in: userIds } })
@@ -36,6 +52,16 @@ export function createUserRepository(model = User) {
         .sort({ email: 1, _id: 1 })
         .lean();
       return users.map(({ _id, email }) => ({ id: String(_id), email }));
+    },
+    async findActiveSalesManagers(session) {
+      const query = model
+        .find({ role: 'Sales Manager', status: 'active' })
+        .select('_id')
+        .sort({ _id: 1 })
+        .lean();
+      if (session) query.session(session);
+      const users = await query;
+      return users.map(({ _id }) => ({ id: String(_id) }));
     },
     async listEmployeeDirectory() {
       const users = await model

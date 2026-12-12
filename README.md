@@ -4,7 +4,7 @@
 
 MarketPulse is an independently designed educational engineering project for a jewellery ERP vendor selling to manufacturers, wholesalers, and retailers. It brings sales and marketing workflows into one employee workspace so teams can organize prospective companies, understand engagement, prioritize follow-up, and coordinate campaigns.
 
-> **Project status:** The repository contains a runnable React/Vite employee app, an Express API, and a separate ERP demo website. Task 10 website engagement, buying intent, demo enquiry review, basic campaigns, and marketing views are implemented in this checkout. Run the verification commands below before treating this snapshot as verified. Production collection of public website events and demo enquiries is disabled pending retention/deletion and privacy controls.
+> **Project status:** The repository contains a React/Vite employee app, an Express API, and a separate ERP website. Task 11 adds Tasks, persistent reminders/notifications, role-authorized dashboards and reports, and application-level production operations. Run the verification commands below before treating this snapshot as verified. Public event/enquiry collection is disabled in production by default and requires an explicit operator setting after safeguards are verified.
 
 MarketPulse is inspired by account-based marketing (ABM) and go-to-market (GTM) concepts. It is not a Demandbase clone or commercial replacement.
 
@@ -140,17 +140,18 @@ Focused API and client tests use Vitest and Supertest/Testing Library. Run `npm 
 | Status | Scope |
 |---|---|
 | Documented | Product boundaries, approved architecture, module responsibilities, workflows, and deferred decisions in `ARCHITECTURE.md`; working rules in `AGENTS.md`. |
-| Implemented in this checkout | Task 10 public ERP demo website, consented first-party Website events, backend buying intent, review-only demo enquiries, basic Campaigns, and Admin/Marketing Manager overview screens. Verification is reported per run; this row does not claim production readiness. |
-| P0 — core release | Authentication and four-role authorization; company/contact, website tracking and intent, lead and core campaign workflows; basic tasks and persistent notifications; role-specific dashboards and core analytics; search, filters, pagination; local-first security, testing, documentation, and demo. P0 must be complete before P1 begins. |
+| Implemented in this checkout | Tasks with assignment, priority and durable reminder records; persistent task notifications and scoped Socket.IO; role-authorized dashboards/reports; consent withdrawal and retention processing; application-level production configuration and operations guide. Verification is reported per run; this row does not claim an actual deployment. |
+| P0 — core release | Authentication and four-role authorization; CRM, website tracking and intent, lead and campaign workflows; Tasks and notifications; role-specific dashboards and core analytics; search, filters, pagination; local-first security, testing, documentation, and demo. P0 must be complete before P1 begins. |
 | P1 — advanced capabilities | Advanced task features, imports/exports and data operations, dashboard customization, advanced integrations, AI capabilities, advanced reporting, and productivity features. |
-| P2 — future considerations | Production infrastructure, possible future SaaS conversion, external paid AI providers, email/calendar, and additional integrations. |
+| P2 — future considerations | Cloud deployment/infrastructure, possible future SaaS conversion, external paid AI providers, email/calendar, and additional integrations. |
 
-Campaign metric formulas remain OPEN. Website activity (180 days), demo enquiry (365 days), and browser visitor ID (90 days) are approved retention targets; automated deletion is not implemented, so production collection remains blocked. Other retention and deletion rules remain OPEN or DEFERRED. P2 does not mean production deployment is approved.
+Campaign formulas remain limited to current campaign/member status counts; revenue, conversion, attribution, and snapshots are not implemented. Website activity (180 days), demo enquiry (365 days), visitor identity (90 days), and initial non-PII deletion-audit (365 days) retention targets are documented in ADR-011. Application-level production configuration is documented in [Operations](docs/OPERATIONS.md); deployment and infrastructure verification remain out of scope.
 
 ## Documentation
 
 - [Architecture](ARCHITECTURE.md) — approved architecture, workflows, security requirements, priorities, and open decisions.
 - [Agent instructions](AGENTS.md) — repository working and verification rules.
+- [Operations](docs/OPERATIONS.md) — production configuration, startup, indexes, health, retention, and basic backup/restore.
 
 ## Future considerations
 

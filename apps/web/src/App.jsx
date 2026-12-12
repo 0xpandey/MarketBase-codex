@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AuthApiError, createAuthApi } from './auth/authApi.js';
 import { createAuthService } from './auth/authService.js';
-import CompaniesPage from './companies/CompaniesPage.jsx';
-import RecordsPage from './records/RecordsPage.jsx';
-import SalesPipelinePage from './leads/SalesPipelinePage.jsx';
-import ActivitiesPage from './activities/ActivitiesPage.jsx';
-import EmployeesPage from './employees/EmployeesPage.jsx';
-import MarketingPage from './marketing/MarketingPage.jsx';
-import CampaignsPage from './marketing/CampaignsPage.jsx';
-import DemoEnquiriesPage from './demoEnquiries/DemoEnquiriesPage.jsx';
+const CompaniesPage = lazy(() => import('./companies/CompaniesPage.jsx'));
+const RecordsPage = lazy(() => import('./records/RecordsPage.jsx'));
+const SalesPipelinePage = lazy(() => import('./leads/SalesPipelinePage.jsx'));
+const ActivitiesPage = lazy(() => import('./activities/ActivitiesPage.jsx'));
+const EmployeesPage = lazy(() => import('./employees/EmployeesPage.jsx'));
+const MarketingPage = lazy(() => import('./marketing/MarketingPage.jsx'));
+const CampaignsPage = lazy(() => import('./marketing/CampaignsPage.jsx'));
+const DemoEnquiriesPage = lazy(() => import('./demoEnquiries/DemoEnquiriesPage.jsx'));
+const DashboardPage = lazy(() => import('./analytics/DashboardPage.jsx'));
+const TasksPage = lazy(() => import('./tasks/TasksPage.jsx'));
 import {
   createAuthRefreshCoordinator,
   WebLocksUnavailableError,
@@ -751,8 +753,99 @@ function EmployeeSecurity({ auth, onWebLocksError }) {
   );
 }
 
+function NotificationBell({ auth }) {
+  const [items, setItems] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [unread, setUnread] = useState(0);
+  const load = useCallback(async () => {
+    try {
+      const result = await auth.request('/notifications?page=1&limit=20');
+      const next = result.notifications ?? [];
+      setItems(next);
+      setUnread(next.filter((item) => !item.readAt).length);
+    } catch {
+      /* Persistent records will be loaded again at the next refresh. */
+    }
+  }, [auth]);
+  useEffect(() => {
+    let socket;
+    let active = true;
+    void load();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void load();
+    }, 60000);
+    void Promise.all([auth.getSocketAccessToken(), import('socket.io-client')])
+      .then(([accessToken, socketClient]) => {
+        if (!active || !accessToken) return;
+        const { io } = socketClient;
+        socket = io(
+          import.meta.env.VITE_API_BASE_URL?.replace(/\/api\/v1\/?$/, '') || window.location.origin,
+          {
+            auth: async (callback) => callback({ accessToken: await auth.getSocketAccessToken() }),
+            transports: ['websocket'],
+          },
+        );
+        socket.on('notification:new', () => void load());
+        socket.on('connect', () => void load());
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      socket?.disconnect();
+    };
+  }, [auth, load]);
+  async function markRead(item) {
+    try {
+      await auth.request(`/notifications/${item.id ?? item._id}/read`, {
+        method: 'POST',
+        body: {},
+      });
+      await load();
+    } catch {
+      /* Keep the stored notification visible until the API confirms the change. */
+    }
+  }
+  return (
+    <div className="notification-control">
+      <button
+        className="notification-trigger"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        type="button"
+      >
+        Notifications{unread > 0 && <span className="notification-count">{unread}</span>}
+      </button>
+      {open && (
+        <section className="notification-panel" aria-label="Notifications">
+          <header>
+            <strong>Notifications</strong>
+            <button className="text-button" onClick={() => void load()}>
+              Refresh
+            </button>
+          </header>
+          {items.length ? (
+            items.map((item) => (
+              <button
+                className={`notification-row${item.readAt ? '' : ' unread'}`}
+                key={item.id ?? item._id}
+                onClick={() => void markRead(item)}
+              >
+                <strong>{item.title}</strong>
+                <small>{new Date(item.createdAt).toLocaleString()}</small>
+              </button>
+            ))
+          ) : (
+            <p>No notifications yet.</p>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
 function Shell({ session, auth, onLogout, logoutBusy, logoutError, onWebLocksError }) {
-  const [section, setSection] = useState('companies');
+  const [section, setSection] = useState('dashboard');
   const [relatedCompanyId, setRelatedCompanyId] = useState('');
   const [startRelatedCreate, setStartRelatedCreate] = useState(false);
   const [openLeadId, setOpenLeadId] = useState('');
@@ -785,6 +878,30 @@ function Shell({ session, auth, onLogout, logoutBusy, logoutError, onWebLocksErr
         <nav aria-label="Main navigation">
           <div className="nav-group">
             <p className="nav-caption">Workspace</p>
+            <NavigationItem
+              icon="marketing"
+              active={section === 'dashboard'}
+              collapsed={sidebarCollapsed}
+              onClick={() => setSection('dashboard')}
+            >
+              Dashboard
+            </NavigationItem>
+            <NavigationItem
+              icon="activities"
+              active={section === 'tasks'}
+              collapsed={sidebarCollapsed}
+              onClick={() => setSection('tasks')}
+            >
+              Tasks
+            </NavigationItem>
+            <NavigationItem
+              icon="pipeline"
+              active={section === 'reports'}
+              collapsed={sidebarCollapsed}
+              onClick={() => setSection('reports')}
+            >
+              Reports
+            </NavigationItem>
             <NavigationItem
               icon="companies"
               active={section === 'companies'}
@@ -952,6 +1069,7 @@ function Shell({ session, auth, onLogout, logoutBusy, logoutError, onWebLocksErr
             </strong>
           </div>
           <div className="topbar-user">
+            <NotificationBell auth={auth} />
             <span className="topbar-avatar" aria-hidden="true">
               {session.user.email[0].toUpperCase()}
             </span>
@@ -965,58 +1083,70 @@ function Shell({ session, auth, onLogout, logoutBusy, logoutError, onWebLocksErr
               {logoutError}
             </p>
           )}
-          {section === 'employees' && session.user.role === 'Admin' ? (
-            <EmployeesPage auth={auth} />
-          ) : section === 'marketing' &&
-            ['Admin', 'Marketing Manager'].includes(session.user.role) ? (
-            <MarketingPage auth={auth} />
-          ) : section === 'campaigns' &&
-            ['Admin', 'Marketing Manager'].includes(session.user.role) ? (
-            <CampaignsPage auth={auth} role={session.user.role} />
-          ) : section === 'enquiries' &&
-            ['Admin', 'Sales Manager', 'Sales Representative'].includes(session.user.role) ? (
-            <DemoEnquiriesPage auth={auth} role={session.user.role} />
-          ) : section === 'security' && employee ? (
-            <section className="content-card security-card">
-              <h1>Protect your account</h1>
-              <EmployeeSecurity auth={auth} onWebLocksError={onWebLocksError} />
-            </section>
-          ) : section === 'contacts' || section === 'leads' ? (
-            <RecordsPage
-              kind={section}
-              auth={auth}
-              user={session.user}
-              initialCompanyId={relatedCompanyId}
-              startCreate={startRelatedCreate}
-              openLeadId={section === 'leads' ? openLeadId : ''}
-              onLeadOpened={() => setOpenLeadId('')}
-            />
-          ) : section === 'pipeline' && session.user.role !== 'Marketing Manager' ? (
-            <SalesPipelinePage
-              auth={auth}
-              user={session.user}
-              onOpenLead={(leadId) => {
-                setOpenLeadId(leadId);
-                setSection('leads');
-              }}
-              onCreateLead={() => {
-                setStartRelatedCreate(true);
-                setSection('leads');
-              }}
-            />
-          ) : section === 'activities' && session.user.role !== 'Marketing Manager' ? (
-            <ActivitiesPage auth={auth} user={session.user} />
-          ) : (
-            <CompaniesPage
-              auth={auth}
-              user={session.user}
-              onNavigate={(destination, companyId, create) => {
-                setRelatedCompanyId(companyId);
-                setStartRelatedCreate(Boolean(create));
-                setSection(destination);
-              }}
-            />
-          )}
+          <Suspense fallback={<p role="status">Loading workspace section…</p>}>
+            {section === 'dashboard' ? (
+              <DashboardPage auth={auth} role={session.user.role} />
+            ) : section === 'reports' ? (
+              <DashboardPage auth={auth} role={session.user.role} reports />
+            ) : section === 'tasks' ? (
+              <TasksPage auth={auth} user={session.user} />
+            ) : null}
+            {section === 'dashboard' ||
+            section === 'reports' ||
+            section === 'tasks' ? null : section === 'employees' &&
+              session.user.role === 'Admin' ? (
+              <EmployeesPage auth={auth} />
+            ) : section === 'marketing' &&
+              ['Admin', 'Marketing Manager'].includes(session.user.role) ? (
+              <MarketingPage auth={auth} />
+            ) : section === 'campaigns' &&
+              ['Admin', 'Marketing Manager'].includes(session.user.role) ? (
+              <CampaignsPage auth={auth} role={session.user.role} />
+            ) : section === 'enquiries' &&
+              ['Admin', 'Sales Manager', 'Sales Representative'].includes(session.user.role) ? (
+              <DemoEnquiriesPage auth={auth} role={session.user.role} />
+            ) : section === 'security' && employee ? (
+              <section className="content-card security-card">
+                <h1>Protect your account</h1>
+                <EmployeeSecurity auth={auth} onWebLocksError={onWebLocksError} />
+              </section>
+            ) : section === 'contacts' || section === 'leads' ? (
+              <RecordsPage
+                kind={section}
+                auth={auth}
+                user={session.user}
+                initialCompanyId={relatedCompanyId}
+                startCreate={startRelatedCreate}
+                openLeadId={section === 'leads' ? openLeadId : ''}
+                onLeadOpened={() => setOpenLeadId('')}
+              />
+            ) : section === 'pipeline' && session.user.role !== 'Marketing Manager' ? (
+              <SalesPipelinePage
+                auth={auth}
+                user={session.user}
+                onOpenLead={(leadId) => {
+                  setOpenLeadId(leadId);
+                  setSection('leads');
+                }}
+                onCreateLead={() => {
+                  setStartRelatedCreate(true);
+                  setSection('leads');
+                }}
+              />
+            ) : section === 'activities' && session.user.role !== 'Marketing Manager' ? (
+              <ActivitiesPage auth={auth} user={session.user} />
+            ) : (
+              <CompaniesPage
+                auth={auth}
+                user={session.user}
+                onNavigate={(destination, companyId, create) => {
+                  setRelatedCompanyId(companyId);
+                  setStartRelatedCreate(Boolean(create));
+                  setSection(destination);
+                }}
+              />
+            )}
+          </Suspense>
         </div>
       </main>
     </div>

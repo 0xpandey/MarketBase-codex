@@ -17,13 +17,16 @@ function setup(collectionEnabled = true) {
 describe('public website event endpoint', () => {
   it('accepts only strict eligible client events with tracking consent', async () => {
     const { app, websiteEngagement } = setup();
-    const response = await request(app).post('/api/v1/website/events').send({
-      eventId: '59e28db7-82a9-4a7d-9920-4d60fb850352',
-      visitorId: '474b4606-6bfa-47c1-bfcc-dae5a5d97f36',
-      sessionId: '0c8d8362-4e0d-4a2c-aac4-a26bb68ffb73',
-      type: 'Product page',
-      consent: true,
-    });
+    const response = await request(app)
+      .post('/api/v1/website/events')
+      .send({
+        eventId: '59e28db7-82a9-4a7d-9920-4d60fb850352',
+        visitorId: '474b4606-6bfa-47c1-bfcc-dae5a5d97f36',
+        sessionId: '0c8d8362-4e0d-4a2c-aac4-a26bb68ffb73',
+        proof: 'a'.repeat(43),
+        type: 'Product page',
+        consent: true,
+      });
     expect(response.status).toBe(202);
     expect(response.body).toEqual({ data: { accepted: true, duplicate: false } });
     expect(websiteEngagement.record).toHaveBeenCalledWith({
@@ -38,6 +41,7 @@ describe('public website event endpoint', () => {
       eventId: '59e28db7-82a9-4a7d-9920-4d60fb850352',
       visitorId: '474b4606-6bfa-47c1-bfcc-dae5a5d97f36',
       sessionId: '0c8d8362-4e0d-4a2c-aac4-a26bb68ffb73',
+      proof: 'a'.repeat(43),
       consent: true,
     };
     for (const body of [
@@ -55,13 +59,16 @@ describe('public website event endpoint', () => {
   it('returns a safe duplicate acknowledgement on retries', async () => {
     const { app, websiteEngagement } = setup();
     websiteEngagement.record.mockResolvedValue({ duplicate: true });
-    const response = await request(app).post('/api/v1/website/events').send({
-      eventId: '59e28db7-82a9-4a7d-9920-4d60fb850352',
-      visitorId: '474b4606-6bfa-47c1-bfcc-dae5a5d97f36',
-      sessionId: '0c8d8362-4e0d-4a2c-aac4-a26bb68ffb73',
-      type: 'Homepage',
-      consent: true,
-    });
+    const response = await request(app)
+      .post('/api/v1/website/events')
+      .send({
+        eventId: '59e28db7-82a9-4a7d-9920-4d60fb850352',
+        visitorId: '474b4606-6bfa-47c1-bfcc-dae5a5d97f36',
+        sessionId: '0c8d8362-4e0d-4a2c-aac4-a26bb68ffb73',
+        proof: 'a'.repeat(43),
+        type: 'Homepage',
+        consent: true,
+      });
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ data: { accepted: true, duplicate: true } });
   });

@@ -16,6 +16,12 @@ export const contactRepository = Object.freeze({
     if (search) query.or([{ name: search.regex }, { normalizedEmail: search.regex }]);
     return query;
   },
+  countForCompanies: (companyIds) =>
+    Contact.countDocuments(
+      Array.isArray(companyIds)
+        ? { companyId: { $in: companyIds }, archivedAt: null }
+        : { archivedAt: null },
+    ),
   duplicates: (normalizedEmail, excludeId) =>
     Contact.find({ normalizedEmail, ...(excludeId ? { _id: { $ne: excludeId } } : {}) })
       .select('_id companyId name email')

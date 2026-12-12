@@ -21,12 +21,18 @@ const submitSchema = z
     trackingConsent: z.boolean().default(false),
     visitorId: z.string().uuid().optional(),
     sessionId: z.string().uuid().optional(),
+    visitorProof: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{43}$/u)
+      .optional(),
   })
   .strict()
   .refine((value) =>
     value.trackingConsent
-      ? Boolean(value.visitorId && value.sessionId)
-      : value.visitorId === undefined && value.sessionId === undefined,
+      ? Boolean(value.visitorId && value.sessionId && value.visitorProof)
+      : value.visitorId === undefined &&
+        value.sessionId === undefined &&
+        value.visitorProof === undefined,
   );
 const associationSchema = z
   .object({

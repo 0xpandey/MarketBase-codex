@@ -37,4 +37,33 @@ export const leadRepository = Object.freeze({
   history: (id) => LeadHistory.find({ leadId: id }).sort({ createdAt: 1, _id: 1 }).lean(),
   idsForRepresentative: (assignedRepId) => Lead.distinct('_id', { assignedRepId }),
   appendHistory: (entry, session) => LeadHistory.create([entry], session ? { session } : {}),
+  dashboardSummary: async ({ filter, from, to, previousFrom, previousTo }) => {
+    const [summary] = await Lead.aggregate([
+      { $match: filter },
+      {
+        $facet: {
+          byStage: [{ $group: { _id: '$stage', count: { $sum: 1 } } }, { $sort: { _id: 1 } }],
+          bySource: [{ $group: { _id: '$source', count: { $sum: 1 } } }, { $sort: { _id: 1 } }],
+          byAssignee: [{ $group: { _id: '$assignedRepId', count: { $sum: 1 } } }],
+          period: [{ $match: { createdAt: { $gte: from, $lt: to } } }, { $count: 'count' }],
+          previousPeriod: [
+            { $match: { createdAt: { $gte: previousFrom, $lt: previousTo } } },
+            { $count: 'count' },
+          ],
+        },
+      },
+    ]);
+    const total = summary.byStage.reduce((sum, row) => sum + row.count, 0);
+    return {
+      total,
+      byStage: Object.fromEntries(summary.byStage.map(({ _id, count }) => [_id, count])),
+      bySource: Object.fromEntries(summary.bySource.map(({ _id, count }) => [_id, count])),
+      byAssignee: summary.byAssignee.map(({ _id, count }) => ({
+        assignedToId: String(_id),
+        total: count,
+      })),
+      createdInPeriod: summary.period[0]?.count ?? 0,
+      createdInPreviousPeriod: summary.previousPeriod[0]?.count ?? 0,
+    };
+  },
 });

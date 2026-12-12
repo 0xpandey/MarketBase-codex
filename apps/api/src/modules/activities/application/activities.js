@@ -125,6 +125,64 @@ export function createActivitiesService({
   }
   return Object.freeze({
     list,
+    async dashboardData({ actor, from, to, now = clock() }) {
+      if (
+        !['Admin', 'Sales Manager', 'Sales Representative', 'Marketing Manager'].includes(
+          actor.role,
+        )
+      )
+        throw new ActivityAccessDeniedError();
+      const companyIds = await companies.dashboardCompanyIds({ actor });
+      const intent = await activities.intentOverview(companyIds);
+      const knownCompanies = Object.values(intent.byClassification).reduce(
+        (sum, count) => sum + count,
+        0,
+      );
+      const highIntent = [];
+      for (const item of intent.items
+        .filter((entry) => entry.classification === 'High')
+        .slice(0, 5)) {
+        const company = await companies.detail({ companyId: item.companyId, actor });
+        const evidence = await activities.websiteIntentSignals(item.companyId);
+        if (company)
+          highIntent.push({
+            company: { id: item.companyId, name: company.name, industry: company.industry ?? '' },
+            known: true,
+            ...deriveBuyingIntent(evidence),
+          });
+      }
+      const result = {
+        intent: {
+          byClassification: {
+            Low: intent.byClassification.Low ?? 0,
+            Medium: intent.byClassification.Medium ?? 0,
+            High: intent.byClassification.High ?? 0,
+          },
+          knownCompanies,
+          unknownCompanies: Math.max(0, companyIds.length - knownCompanies),
+          highIntent,
+        },
+      };
+      if (actor.role === 'Admin' || actor.role === 'Marketing Manager') {
+        const website = await activities.websitePeriodSummary({ from, to });
+        result.website = website;
+      }
+      if (actor.role !== 'Marketing Manager') {
+        const filter = { source: 'Manual' };
+        if (actor.role === 'Sales Representative') {
+          const leadIds = await leads.listAccessibleLeadIds({ actor });
+          filter.companyId = { $in: companyIds };
+          filter.$or = [{ leadId: null }, { leadId: { $in: leadIds } }];
+        }
+        result.manualActivities = await activities.manualDashboardSummary({
+          filter,
+          now,
+          from,
+          to,
+        });
+      }
+      return result;
+    },
     async marketingFeed({ actor, page = 1, limit = 20 }) {
       if (!['Admin', 'Marketing Manager'].includes(actor.role))
         throw new ActivityAccessDeniedError();

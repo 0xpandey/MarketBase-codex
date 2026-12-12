@@ -209,6 +209,11 @@ export function createAuthService({ api, coordinator, now = () => Date.now() }) 
       }
     },
     refresh,
+    async getSocketAccessToken() {
+      if (!session) return null;
+      if (session.expiresAt <= now() + REFRESH_SKEW_MS) await refresh({ force: true });
+      return session?.accessToken ?? null;
+    },
     close() {
       coordinator.close();
     },

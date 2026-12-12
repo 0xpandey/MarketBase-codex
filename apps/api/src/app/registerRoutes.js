@@ -19,15 +19,29 @@ import { createCampaignsRouter } from '../transport/routes/campaigns.routes.js';
 import { createMarketingService } from '../modules/marketing/index.js';
 import { createMarketingRouter } from '../transport/routes/marketing.routes.js';
 import { createBuyingIntentRouter } from '../transport/routes/buyingIntent.routes.js';
+import { createTasksRouter } from '../transport/routes/tasks.routes.js';
+import { createNotificationsRouter } from '../transport/routes/notifications.routes.js';
+import { createTasksRuntime } from '../modules/tasks/index.js';
+import { createNotificationsRuntime } from '../modules/notifications/index.js';
+import { createDashboardService } from '../modules/analytics/index.js';
+import { createAnalyticsRouter } from '../transport/routes/analytics.routes.js';
+import { createPrivacyRuntime } from '../modules/privacy/index.js';
 
 export function registerRoutes(app, { databaseAdapter, authRuntime, config }) {
+  app.locals.authRuntime = authRuntime;
+  app.locals.config = config;
   app.use('/api/v1/health', createHealthRouter({ databaseAdapter }));
   app.use('/api/v1/auth', createAuthRouter({ authRuntime, config }));
   app.use('/api/v1/auth', createAccountRecoveryRouter({ authRuntime }));
   app.use('/api/v1/auth', createMfaRouter({ authRuntime, config }));
   app.use('/api/v1/users', createUsersRouter({ authRuntime }));
+  const notificationsRuntime = createNotificationsRuntime();
+  const emitNotification = (userId, notification) =>
+    app.locals.emitNotification?.(userId, notification);
   const companiesRuntime = createCompaniesRuntime({
     employeeDirectory: authRuntime.employeeDirectory,
+    notifications: notificationsRuntime,
+    emitNotification,
   });
   let leadsRuntime;
   const contactsRuntime = createContactsRuntime({
@@ -38,6 +52,8 @@ export function registerRoutes(app, { databaseAdapter, authRuntime, config }) {
     companiesRuntime,
     contactsRuntime,
     employeeDirectory: authRuntime.employeeDirectory,
+    notifications: notificationsRuntime,
+    emitNotification,
   });
   app.use('/api/v1', createContactsRouter({ authRuntime, contactsRuntime }));
   app.use('/api/v1/leads', createLeadsRouter({ authRuntime, leadsRuntime }));
@@ -47,17 +63,24 @@ export function registerRoutes(app, { databaseAdapter, authRuntime, config }) {
     leadsRuntime,
     employeeDirectory: authRuntime.employeeDirectory,
   });
-  const publicCollectionEnabled = config.NODE_ENV !== 'production';
-  app.use(
-    '/api/v1/website',
-    createWebsiteRouter({ activitiesRuntime, collectionEnabled: publicCollectionEnabled }),
-  );
+  const publicCollectionEnabled =
+    config.PUBLIC_COLLECTION_ENABLED ?? config.NODE_ENV !== 'production';
   const demoEnquiriesRuntime = createDemoEnquiriesRuntime({
     config,
     activitiesRuntime,
     companiesRuntime,
     contactsRuntime,
   });
+  const privacyRuntime = createPrivacyRuntime({ activitiesRuntime, demoEnquiriesRuntime });
+  app.locals.privacyRuntime = privacyRuntime;
+  app.use(
+    '/api/v1/website',
+    createWebsiteRouter({
+      activitiesRuntime,
+      privacyRuntime,
+      collectionEnabled: publicCollectionEnabled,
+    }),
+  );
   app.use(
     '/api/v1/demo-enquiries',
     createDemoEnquiriesRouter({
@@ -66,13 +89,19 @@ export function registerRoutes(app, { databaseAdapter, authRuntime, config }) {
       collectionEnabled: publicCollectionEnabled,
     }),
   );
-  app.use(
-    '/api/v1/campaigns',
-    createCampaignsRouter({
-      authRuntime,
-      campaignsRuntime: createCampaignsRuntime({ companiesRuntime, activitiesRuntime }),
-    }),
-  );
+  const campaignsRuntime = createCampaignsRuntime({ companiesRuntime, activitiesRuntime });
+  app.use('/api/v1/campaigns', createCampaignsRouter({ authRuntime, campaignsRuntime }));
+  const tasksRuntime = createTasksRuntime({
+    companiesRuntime,
+    leadsRuntime,
+    campaignsRuntime,
+    employeeDirectory: authRuntime.employeeDirectory,
+    notificationsRuntime,
+    emitNotification,
+  });
+  app.locals.tasksRuntime = tasksRuntime;
+  app.use('/api/v1', createTasksRouter({ authRuntime, tasksRuntime }));
+  app.use('/api/v1', createNotificationsRouter({ authRuntime, notificationsRuntime }));
   app.use(
     '/api/v1/marketing',
     createMarketingRouter({
@@ -86,6 +115,22 @@ export function registerRoutes(app, { databaseAdapter, authRuntime, config }) {
     }),
   );
   app.use('/api/v1', createActivitiesRouter({ authRuntime, activitiesRuntime }));
+  app.use(
+    '/api/v1',
+    createAnalyticsRouter({
+      authRuntime,
+      analyticsRuntime: createDashboardService({
+        companies: companiesRuntime,
+        contacts: contactsRuntime,
+        leads: leadsRuntime,
+        activities: activitiesRuntime,
+        tasks: tasksRuntime,
+        campaigns: campaignsRuntime,
+        enquiries: demoEnquiriesRuntime,
+        employeeDirectory: authRuntime.employeeDirectory,
+      }),
+    }),
+  );
   app.use('/api/v1/companies', createBuyingIntentRouter({ authRuntime, activitiesRuntime }));
   app.use(
     '/api/v1/companies',
